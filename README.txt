@@ -29,8 +29,10 @@ ready time in Ready. The gold timer follows the oldest remaining part.
 Group by Item folds cards from different customers. Click a group to reveal its
 cards, then click or drag individual cards. Samples stay separate.
 Hover over an order to check its total and the quantities in each stage.
-Type the start of a name to see up to six matches from bags, identified past
-orders and examples. Click a suggestion or press Enter for the first match.
+Open professions and the bank to build a persistent local catalog. Clear
+profession filters to index more recipes. /cterrace catalog shows scan counts.
+Type any part of a name. Scroll or use Up/Down, then Enter to select a match.
+Hover to inspect items. The list shows six matches at a time.
 You can also drag a bag item or enter an exact name the client can resolve.
 Unknown names cannot be saved. Edit or cancel old unrecognized orders.
 Drag local cards to a highlighted adjacent column. Confirm receipt to finish.

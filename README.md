@@ -45,6 +45,21 @@ build, saved data and guild connectivity.
 Right-click the anvil for diagnostics. Drag it around the minimap to save a
 new position. Use `/cterrace minimap reset` to return it to seven o'clock.
 
+## Standalone search
+
+Open a profession and let its recipe list load. The addon indexes visible
+outputs, enchants and reagents in small batches. Clear profession filters
+to expose more recipes. Open the bank to include stored items. No external
+addon is required. The catalog grows as characters encounter items and is
+shared across those characters for each client language.
+
+Type part of a name in New Order. Exact names appear first, followed by
+prefix, word and substring matches. Scroll or use Up/Down and Enter.
+Hover for tooltips. Run `/cterrace catalog` for the local entry count,
+observed learned recipes on this character and latest scan status.
+Hidden or previously learned recipes may remain until observed again.
+Guild recipe exchange is planned for a later version.
+
 ## Guild orders
 
 Officers and guild leaders can check **Guild Order** in New Order or Edit.

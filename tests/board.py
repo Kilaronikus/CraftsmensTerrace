@@ -38,7 +38,11 @@ run('return true',None,True,False)
 run('return false',None,False,False)
 v=run('return 0','return true',True,False,dict(loads=1,test='OPEN x1 #100',keep=99))
 v.execute("assert(CraftsmensTerraceDB.test=='OPEN x1 #100'); cmd('test'); cmd('debug'); assert(report:find('pending')); fire(nil,'PLAYER_LOGOUT')")
-db=dict(v.globals().CraftsmensTerraceDB)
+def snapshot(value):
+    if hasattr(value, 'items'):
+        return {k:snapshot(v) for k,v in value.items()}
+    return value
+db=snapshot(v.globals().CraftsmensTerraceDB)
 w=run('return 7','return true',True,True,db)
 assert db['test'] in w.globals().report and w.globals().CraftsmensTerraceDB.keep==99
 w.execute("""
@@ -260,6 +264,65 @@ fields[1]:SetText("Enchant Weapon - Crusader"); buttons["Create Order"]:OnClick(
 assert(data.orders[1].spellID==20034 and data.orders[1].icon==321)
 """)
 print("Unknown names, legacy data, edit, duplicate, exact client item and enchant passed")
+catalog_vm=run("return 0","return true",True,False)
+catalog_vm.execute(ui+"""
+local list=CraftsmensTerraceDB.catalog.enUS
+local ids={}; for i=1,26 do ids[i]=i end
+local ready=false
+C_Item={GetItemInfo=function(id)
+ if id=="item:91" then return "Bank Herb" end
+ if id==501 and not ready then return nil end
+ if id==501 then return "Rare Herb" end
+ return "Brew "..id,nil,nil,nil,nil,nil,nil,nil,nil,2000+id
+end}
+C_Container={GetContainerNumSlots=function(bag) return bag==-1 and 1 or 0 end,
+ GetContainerItemLink=function() return "item:91" end}
+fire(nil,"BANKFRAME_OPENED"); assert(list.i91.title=="Bank Herb")
+C_TradeSkillUI={
+ GetFilteredRecipeIDs=function() return ids end,
+ GetBaseProfessionInfo=function() return {professionName="Alchemy"} end,
+ GetRecipeInfo=function(id) return {learned=id~=2,name=id==26 and "Enchant Weapon - Test" or "Brew"} end,
+ GetRecipeSchematic=function(id)
+   if id==26 then return {} end
+   return {outputItemID=100+id,reagentSlotSchematics={{reagents={{itemID=501}}}}}
+ end}
+fire(nil,"TRADE_SKILL_SHOW"); timer()
+assert(list.i124 and not list.i125); timer()
+local known=CraftsmensTerraceDB.learnedRecipes.me
+assert(known[1]==101 and not known[2] and known[26] and list.s26.spellID==26)
+assert(list.i125.profession=="Alchemy" and not list.i501)
+ready=true; fire(nil,"GET_ITEM_INFO_RECEIVED",501,true); assert(list.i501.title=="Rare Herb")
+ids={2}; fire(nil,"TRADE_SKILL_LIST_UPDATE"); timer(); assert(known[1]==101)
+ids={27}; C_TradeSkillUI.IsTradeSkillLinked=function() return true end
+fire(nil,"TRADE_SKILL_SHOW"); timer(); assert(list.i127 and not known[27])
+ids={28}; fire(nil,"TRADE_SKILL_SHOW"); fire(nil,"TRADE_SKILL_CLOSE"); timer(); assert(not list.i128)
+cmd("catalog"); assert(log:find("Learned = 25"))
+""")
+catalog_reload=run("return 0","return true",True,False,snapshot(catalog_vm.globals().CraftsmensTerraceDB))
+catalog_reload.execute(ui.replace('return "me"','return "alt"')+"""
+cmd("catalog"); assert(log:find("Learned = 0"))
+buttons["+ New Order"]:OnClick()
+local field
+for _,e in ipairs(elements) do if e.OnReceiveDrag then field=e end end
+local function search(q)
+ field:SetText(q); field:OnTextChanged(true)
+ local rows={}
+ for _,b in ipairs(elements) do if b.entry and b.visible then table.insert(rows,b) end end
+ return rows
+end
+local rows=search("healing")
+assert(rows[1].entry.title=="Healing Potion" and rows[2].entry.title=="Greater Healing Potion")
+assert(search("erb")[1].entry.title=="Bank Herb")
+assert(search("Brew 101")[1].entry.id==101)
+rows=search("brew")
+assert(#rows==6 and rows[1].trade.text=="Alchemy")
+rows[1]:OnMouseWheel(-1); assert(rows[1].entry.id==102)
+field:OnKeyDown("DOWN"); field:OnEnterPressed()
+assert(field.text=="Brew 103")
+buttons["Create Order"]:OnClick()
+assert(slots[1].order.itemID==103)
+""")
+print("Profession batches, bank, cache misses, filtered scans, alt lookup and search controls passed")
 minimap_ui="""
 Minimap=CreateFrame('Frame')
 function Minimap:GetWidth() return 160 end
@@ -385,10 +448,10 @@ click("+ New Order")
 fields[1]:SetText("HEa"); fields[1]:OnTextChanged(true)
 local n=0
 for _,el in ipairs(elements) do
- if el.entry and el.visible then assert(el.entry.title:sub(1,3)=="Hea"); n=n+1 end
+ if el.entry and el.visible then assert(el.entry.title:find("Hea")); n=n+1 end
  if el.kind=="CheckButton" and el.parent==board then mine=el end
 end
-assert(n==3); fields[1]:OnEnterPressed(); assert(fields[1].text=="Healing Brew")
+assert(n==4); fields[1]:OnEnterPressed(); assert(fields[1].text=="Healing Brew")
 click("Create Order")
 local o=slots[1].order; assert(o.itemID==111)
 function api:GetEffectiveScale() return 1 end
@@ -490,10 +553,6 @@ click("Create Order"); action(1,"Take Order")
 assert(slots[7].order.qty==90 and slots[7].order.partial==false)
 """)
 store=w.globals().CraftsmensTerraceDB.localBoards.me
-def snapshot(value):
-    if hasattr(value, 'items'):
-        return {k:snapshot(v) for k,v in value.items()}
-    return value
 plain=snapshot(store)
 z=run('return 0','return true',True,False,dict(localBoards={"me":plain}))
 z.execute(ui.replace('stamp=100000','stamp=100500'))

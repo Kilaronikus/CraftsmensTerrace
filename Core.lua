@@ -87,6 +87,17 @@ local function officerAccess()
     if not ok or type(result)~="boolean" then return false,"Officer status unknown" end
     return result,result and "Officer" or "Member"
 end
+local catalog,scanStatus
+local function countKeys(t)
+    local n=0
+    for _ in pairs(t or {}) do n=n+1 end
+    return n
+end
+local function catalogReport()
+    local guid=UnitGUID and UnitGUID("player")
+    return "Catalog = "..countKeys(catalog).."   Learned = "..countKeys(db.learnedRecipes[guid])..
+        "   Scan = "..(scanStatus or "idle")
+end
 local function report()
     local v,b,d,i = GetBuildInfo()
     local _,role=officerAccess()
@@ -100,6 +111,7 @@ local function report()
         "Send attempts = "..sent.."   Received = "..received.."   Peers = "..replies,
         "Guild probe = "..networkStatus().."   Self echoes = "..echoes.."   Protocol = 1",
         "Guild orders = "..role,
+        catalogReport(),
         "SavedVariables = "..storage.."   Loads = "..db.loads,
         "Local test = "..tostring(db.test or "none").."   Persistence = "..persistence, last}
     db.report = table.concat(rows,"\n")
@@ -414,6 +426,112 @@ local function clientEntry(text)
     end
 end
 
+-- Catalog names are shared across characters of the same locale. Recipe
+-- knowledge belongs to the character that opened the profession.
+local pending,revision={},0
+local function query(fn,...)
+    if not fn then return end
+    local ok,value=pcall(fn,...)
+    if ok then return value end
+end
+local function remember(id,title,icon,profession,spell)
+    if type(id)~="number" or id<=0 or type(title)~="string" or title=="" or title:find("[|%c]") then return end
+    local key=(spell and "s" or "i")..id
+    local e=catalog[key] or {}
+    if e.title~=title or (icon and icon~=e.icon) or (profession and profession~=e.profession) then
+        revision=revision+1
+    end
+    e.title,e.icon,e.profession=title,icon or e.icon,profession or e.profession
+    if spell then e.spellID=id else e.id=id pending[id]=nil end
+    catalog[key]=e
+end
+local function readItem(id,profession,link)
+    if type(id)~="number" or id<=0 then return end
+    local cached=catalog["i"..id]
+    if cached and cached.icon then
+        if profession and profession~=cached.profession then
+            cached.profession=profession
+            revision=revision+1
+        end
+        return
+    end
+    local info=(C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if not info then return end
+    local ok,title,_,_,_,_,_,_,_,_,icon=pcall(info,link or id)
+    if not ok then return end
+    title=title or (link and link:match("%[(.-)%]"))
+    if title then remember(id,title,icon,profession)
+    else pending[id]=profession or pending[id] or true end
+end
+local function scanBags(bank)
+    local bags=C_Container or {}
+    local count=bags.GetContainerNumSlots or GetContainerNumSlots
+    local link=bags.GetContainerItemLink or GetContainerItemLink
+    if not count or not link then return end
+    local function scan(bag)
+        for slot=1,query(count,bag) or 0 do
+            local item=link(bag,slot)
+            if item then readItem(tonumber(item:match("item:(%d+)")),nil,item) end
+        end
+    end
+    local last=NUM_BAG_SLOTS or 4
+    if bank then
+        scan(-1)
+        for bag=last+1,last+(NUM_BANKBAGSLOTS or 7) do scan(bag) end
+    else
+        for bag=0,last do scan(bag) end
+    end
+end
+local scanRound=0
+local function queueRecipes()
+    scanRound=scanRound+1
+    local round=scanRound
+    local api=C_TradeSkillUI or {}
+    local function start()
+        if round~=scanRound then return end
+        local guid=UnitGUID("player")
+        if not guid or query(api.IsDataSourceChanging) then scanStatus="not ready" return end
+        local ids=query(api.GetFilteredRecipeIDs) or query(api.GetAllRecipeIDs)
+        if type(ids)~="table" then scanStatus="no recipe list" return end
+        local profession=query(api.GetBaseProfessionInfo) or query(api.GetChildProfessionInfo)
+        local label=profession and (profession.professionName or profession.name)
+        local own=not (query(api.IsTradeSkillLinked) or query(api.IsTradeSkillGuild)
+            or query(api.IsTradeSkillNPCCrafting))
+        local known=db.learnedRecipes[guid] or {}
+        if own then db.learnedRecipes[guid]=known end
+        local pos=1
+        local function batch()
+            if round~=scanRound then return end
+            for i=pos,math.min(pos+23,#ids) do
+                local id=ids[i]
+                local recipe=query(api.GetRecipeInfo,id)
+                if recipe then
+                    local spec=query(api.GetRecipeSchematic,id,false)
+                    local output=spec and spec.outputItemID or recipe.outputItemID
+                    if output and output>0 then
+                        readItem(output,label)
+                    elseif recipe.name and (recipe.name:match("^Enchant .+ %- .+") or
+                        (Enum and Enum.TradeskillRecipeType and recipe.recipeType and
+                            recipe.recipeType==Enum.TradeskillRecipeType.Enchant)) then
+                        remember(id,recipe.name,recipe.icon,label,true)
+                    end
+                    for _,slot in ipairs(spec and spec.reagentSlotSchematics or {}) do
+                        for _,r in ipairs(slot.reagents or {}) do readItem(r.itemID) end
+                    end
+                    if own and type(recipe.learned)=="boolean" then
+                        known[id]=recipe.learned and (output or true) or nil
+                    end
+                end
+            end
+            pos=pos+24
+            if pos<=#ids then C_Timer.After(.03,batch)
+            else scanStatus=(label or "recipes").." ("..#ids..")" end
+        end
+        batch()
+    end
+    C_Timer.After(.4,start)
+end
+
 local function itemSearch(f,name,qty,note,data,examples)
     local menu=CreateFrame("Frame",nil,f)
     menu:SetPoint("TOPLEFT",name,"BOTTOMLEFT",-5,-1)
@@ -422,11 +540,14 @@ local function itemSearch(f,name,qty,note,data,examples)
     fill(menu,.6,.43,.19,1)
     fill(menu,.075,.055,.035,1,1,"BORDER")
     local options,index,keys={}, {}, {}
-    local function add(title,icon,id,spellID)
+    local indexed
+    local function add(title,icon,id,spellID,profession)
         if not title or title=="" or title:find("|",1,true) then return end
         local key=title:lower()
         if not index[key] then keys[#keys+1]=key end
-        if not index[key] or id then index[key]={title=title,icon=icon,id=id,spellID=spellID} end
+        if not index[key] or id or spellID then
+            index[key]={title=title,icon=icon,id=id,spellID=spellID,profession=profession}
+        end
     end
     local function rebuild()
         menu:Hide()
@@ -437,22 +558,10 @@ local function itemSearch(f,name,qty,note,data,examples)
                 add(o.item,o.icon,o.itemID,o.spellID)
             end
         end
-        local bags=C_Container or {}
-        local count=bags.GetContainerNumSlots or GetContainerNumSlots
-        local link=bags.GetContainerItemLink or GetContainerItemLink
-        local info=(C_Item and C_Item.GetItemInfo) or GetItemInfo
-        if count and link and info then
-            for bag=0,NUM_BAG_SLOTS or 4 do
-                for slot=1,count(bag) or 0 do
-                    local item=link(bag,slot)
-                    if item then
-                        local title,_,_,_,_,_,_,_,_,icon=info(item)
-                        add(title or item:match("%[(.-)%]"),icon,tonumber(item:match("item:(%d+)")))
-                    end
-                end
-            end
-        end
+        scanBags(false)
+        for _,e in pairs(catalog) do add(e.title,e.icon,e.id,e.spellID,e.profession) end
         table.sort(keys)
+        indexed=revision
     end
     local function choose(entry)
         name:SetText(entry.title)
@@ -460,41 +569,98 @@ local function itemSearch(f,name,qty,note,data,examples)
         qty:SetFocus()
         qty:HighlightText()
     end
+    local matches,offset,selected={},0,1
+    local hovered
+    local function leave()
+        if hovered and GameTooltip:IsOwned(hovered) then GameTooltip:Hide() end
+        hovered=nil
+    end
+    local function tooltip(b)
+        local e=b.entry
+        if not e then return end
+        hovered=b
+        GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
+        if e.id and GameTooltip.SetItemByID then GameTooltip:SetItemByID(e.id)
+        elseif e.spellID and GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(e.spellID)
+        else GameTooltip:SetText(e.title) end
+        GameTooltip:Show()
+    end
+    menu:SetScript("OnHide",leave)
+    local counter=textAt(menu,"GameFontHighlightSmall",4,161,356,"RIGHT")
+    local function paint()
+        for i,b in ipairs(options) do
+            local e=matches[offset+i]
+            b.entry=e
+            if e then
+                b.icon:SetTexture(e.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+                b.label:SetText(e.title)
+                b.label:SetWidth(e.profession and 218 or 326)
+                b.trade:SetText(e.profession or "")
+                if offset+i==selected then b.mark:Show() else b.mark:Hide() end
+                b:Show()
+            else b:Hide() end
+        end
+        if #matches>#options then
+            counter:SetText((offset+1).."-"..(offset+#options).." / "..#matches)
+            counter:Show()
+        else counter:Hide() end
+        menu:SetSize(367,math.min(#matches,#options)*26+4+(#matches>#options and 16 or 0))
+        if hovered then tooltip(hovered) end
+    end
+    local function scroll(_,delta)
+        offset=math.max(0,math.min(#matches-#options,offset-delta))
+        selected=math.max(offset+1,math.min(selected,offset+#options))
+        paint()
+    end
+    menu:EnableMouseWheel(true)
+    menu:SetScript("OnMouseWheel",scroll)
     for i=1,6 do
         local b=CreateFrame("Button",nil,menu)
         b:SetPoint("TOPLEFT",2,-2-(i-1)*26)
-        b:SetSize(306,26)
+        b:SetSize(363,26)
         b.icon=b:CreateTexture(nil,"ARTWORK")
         b.icon:SetSize(22,22)
         b.icon:SetPoint("LEFT",3,0)
-        b.label=textAt(b,"GameFontHighlight",32,6,269)
+        b.label=textAt(b,"GameFontHighlight",32,6,326)
+        b.trade=textAt(b,"GameFontNormalSmall",252,7,106,"RIGHT")
+        b.mark=fill(b,1,.72,.2,.17,0,"BORDER")
         fill(b,1,.72,.2,.27,0,"HIGHLIGHT")
         b:SetScript("OnClick",function(self) choose(self.entry) end)
+        b:SetScript("OnEnter",tooltip)
+        b:SetScript("OnLeave",leave)
+        b:EnableMouseWheel(true)
+        b:SetScript("OnMouseWheel",scroll)
         options[i]=b
     end
     local function suggest(self,user)
-        local prefixText=self:GetText():lower():match("^%s*(.-)%s*$")
-        if not user or prefixText=="" then menu:Hide() return end
-        local n=0
+        local q=self:GetText():lower():match("^%s*(.-)%s*$")
+        if not user or q=="" then menu:Hide() return end
+        if indexed~=revision then rebuild() end
+        local ranks={{},{},{},{}}
         for _,key in ipairs(keys) do
-            if key:sub(1,#prefixText)==prefixText then
-                n=n+1
-                local b=options[n]
-                b.entry=index[key]
-                b.icon:SetTexture(b.entry.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-                b.label:SetText(b.entry.title)
-                b:Show()
-                if n==#options then break end
+            local pos=key:find(q,1,true)
+            if pos then
+                local rank=key==q and 1 or pos==1 and 2 or key:find(" "..q,1,true) and 3 or 4
+                table.insert(ranks[rank],index[key])
             end
         end
-        for i=n+1,#options do options[i]:Hide() end
-        if n==0 then menu:Hide() return end
-        menu:SetSize(310,n*26+4)
+        matches,offset,selected={},0,1
+        for _,rank in ipairs(ranks) do
+            for _,entry in ipairs(rank) do matches[#matches+1]=entry end
+        end
+        if #matches==0 then menu:Hide() return end
+        paint()
         menu:Show()
     end
     name:SetScript("OnTextChanged",suggest)
+    name:SetScript("OnKeyDown",function(_,key)
+        if not menu:IsShown() or (key~="UP" and key~="DOWN") then return end
+        selected=math.max(1,math.min(#matches,selected+(key=="DOWN" and 1 or -1)))
+        offset=math.max(0,math.min(selected-1,math.max(offset,selected-#options)))
+        paint()
+    end)
     name:SetScript("OnEnterPressed",function()
-        if menu:IsShown() then choose(options[1].entry) else qty:SetFocus() end
+        if menu:IsShown() then choose(matches[selected]) else qty:SetFocus() end
     end)
     name:SetScript("OnEscapePressed",function()
         if menu:IsShown() then menu:Hide() else name:ClearFocus() end
@@ -509,13 +675,17 @@ local function itemSearch(f,name,qty,note,data,examples)
         if not info then return end
         local title,_,_,_,_,_,_,_,_,icon=info(link or id)
         if title then
+            remember(id,title,icon)
             add(title,icon,id)
             choose(index[title:lower()])
             ClearCursor()
         end
     end)
     menu:Hide()
-    return rebuild,function(item) return index[item:lower()] end,menu
+    return rebuild,function(item)
+        if indexed and indexed~=revision then rebuild() end
+        return index[item:lower()]
+    end,menu
 end
 
 -- Only the moved part changes stage. The original retains its clocks and ID.
@@ -718,7 +888,7 @@ local function mergeTarget(orders,draft)
     for _,o in ipairs(orders) do
         if o.stage==1 and not o.sample and o.customer==draft.customer
             and (not o.guild)==(not draft.guild) and o.guildName==draft.guildName
-            and itemKey(o)==key
+            and (itemKey(o)==key or (not o.itemID and not o.spellID and o.item:lower()==draft.item:lower()))
             and (o.partial~=false)==draft.partial and o.qty+draft.qty<=9999
             and (not best or o.posted<best.posted or (o.posted==best.posted and o.root<best.root)) then
             best=o
@@ -974,6 +1144,7 @@ local function orderDialog(w,data,refresh,examples,request)
                 warning:SetText("This order belongs to another guild.")
                 return
             end
+            remember(match.id or match.spellID,item,match.icon,match.profession,match.spellID)
             local target=not o and merge:GetChecked() and mergeTarget(data.orders,draft)
             if target then
                 local stamp=now()
@@ -1574,7 +1745,8 @@ local function restoreButton()
 end
 local function command(cmd)
     cmd = cmd:lower():match("^%s*(.-)%s*$")
-    if cmd == "ping" then probe("P")
+    if cmd == "catalog" then say(catalogReport())
+    elseif cmd == "ping" then probe("P")
     elseif cmd == "sync" then probe("S")
     elseif cmd == "users" then
         say("Last probe: "..networkStatus())
@@ -1670,6 +1842,10 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
             CraftsmensTerraceDB = {}
         end
         db = CraftsmensTerraceDB
+        db.catalog=db.catalog or {}
+        db.learnedRecipes=db.learnedRecipes or {}
+        catalog=db.catalog[GetLocale()] or {}
+        db.catalog[GetLocale()]=catalog
         migrateBoards(db.localBoards)
         db.loads = (tonumber(db.loads) or 0)+1
         persistence = type(db.test) == "string" and "restored" or "untested"
@@ -1680,9 +1856,23 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         frame:RegisterEvent("PLAYER_LOGIN")
         frame:RegisterEvent("PLAYER_GUILD_UPDATE")
         frame:RegisterEvent("PLAYER_LOGOUT")
+        for _,e in ipairs({"TRADE_SKILL_SHOW","TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED",
+            "TRADE_SKILL_CLOSE","BANKFRAME_OPENED","GET_ITEM_INFO_RECEIVED"}) do
+            pcall(frame.RegisterEvent,frame,e)
+        end
+    elseif event=="BANKFRAME_OPENED" then scanBags(true)
+    elseif event=="GET_ITEM_INFO_RECEIVED" then
+        local source=pending[first]
+        if source then
+            pending[first]=nil
+            if msg then readItem(first,type(source)=="string" and source or nil) end
+        end
+    elseif event=="TRADE_SKILL_CLOSE" then scanRound=scanRound+1
+    elseif event=="TRADE_SKILL_SHOW" or event=="TRADE_SKILL_LIST_UPDATE" or event=="TRADE_SKILL_DATA_SOURCE_CHANGED" then
+        queueRecipes()
     elseif event=="PLAYER_LOGIN" or event=="PLAYER_GUILD_UPDATE" then
         guildChanged()
-        if event=="PLAYER_LOGIN" then setupMinimap() end
+        if event=="PLAYER_LOGIN" then setupMinimap() scanBags(false) end
     elseif event == "PLAYER_LOGOUT" then report()
     elseif event=="CHAT_MSG_ADDON" and first==prefix and channel=="GUILD" then
         onMessage(msg,sender)

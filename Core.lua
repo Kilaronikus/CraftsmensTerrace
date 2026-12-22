@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.2f"
+local prefix, version = "CTerrace01", "0.3.3"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -68,7 +68,7 @@ local function networkStatus()
     if token then return "Checking..." end
     if net.data and replies>0 then
         local compatible=0
-        for _,v in pairs(peers) do if v:match("^0%.3%.2[abcdef]?$") then compatible=compatible+1 end end
+        for _,v in pairs(peers) do if v:match("^0%.3%.2[abcdef]?$") or v=="0.3.3" then compatible=compatible+1 end end
         if compatible<replies then return "Compatible: "..compatible.."/"..replies end
     end
     if replies>0 then return "Replies: "..replies end
@@ -982,10 +982,65 @@ do
                 if queue[i].key==key and queue[i].pos==1 then table.remove(queue,i) end
             end
         end
-        if #queue>=150 then return false end
+        if #queue>=150 or (#queue>=100 and body:sub(1,1)=="V") then return false end
         serial=serial+1
         queue[#queue+1]={body=body,key=key,pos=1,id=db.loads.."0"..serial,n=math.ceil(#body/180)}
         return true
+    end
+    -- Optional B4 attestations. Only matching, recent observations in this
+    -- session count. Persist the date for display, never the trust level.
+    local evidence,ttl={},90
+    local function advertise(root,subset)
+        local rows={"V",now()}
+        local function add(id,meta)
+            if meta and (meta.active or root) then
+                rows[#rows+1]=id
+                rows[#rows+1]=meta.check
+            end
+        end
+        if root then add(root,data.versions[root])
+        elseif subset then for id in pairs(subset) do add(id,data.versions[id]) end
+        else for id,meta in pairs(data.versions) do add(id,meta) end end
+        if #rows>2 then emit(table.concat(rows,"~"),not subset and ("V"..(root or ""))) end
+    end
+    local function observe(sender,f)
+        local at=number(f[2],1,9999999999)
+        if at>now()+5 or now()-at>=ttl then return end
+        for i=3,#f,2 do
+            local root=f[i]
+            local meta=data.versions[root]
+            if meta and meta.active then
+                local seen=evidence[root] or {}
+                evidence[root]=seen
+                if sender==meta.owner then
+                    if at>=(seen.at or 0) then
+                        seen.at=at
+                        seen.match=f[i+1]==meta.check
+                        if seen.match then data.verified[root]=at end
+                    end
+                elseif at>=(seen.peer or 0) then
+                    if f[i+1]==meta.check then
+                        seen.peer,seen.sender=at,sender
+                    elseif seen.sender==sender then
+                        seen.peer,seen.sender=nil,nil
+                    end
+                end
+            end
+        end
+    end
+    function net.trust(o)
+        if not data or o.sample or not o.root then return end
+        local seen=evidence[o.root]
+        local t=now()
+        if seen and seen.match==false then return "Unverified" end
+        if seen and seen.at and t-seen.at<ttl then
+            return "Verified"
+        elseif seen and seen.peer and t-seen.peer<ttl then return "Replicated" end
+        return "Unverified"
+    end
+    function net.lastCheck(o)
+        local at=data and data.verified[o.root]
+        return at and ("Last customer match: "..duration(math.max(0,now()-at)).." ago") or "No previous customer match"
     end
     local function snapshot(root,only,before,previousReward)
         local out={before or 0}
@@ -1246,10 +1301,16 @@ do
         local notes={}
         for i,c in ipairs(comments) do notes[i]=copy(c) end
         data.comments[root]=#notes>0 and notes or nil
-        data.versions[root]={owner=base.actor,rev=#events,active=active}
+        local bodies={}
+        for i,event in ipairs(events) do bodies[i]=event.check end
+        evidence[root]=nil
+        if not active then data.verified[root]=nil end
+        data.versions[root]={owner=base.actor,rev=#events,active=active,
+            check=#events.."."..tag(table.concat(bodies,"\n"))}
         return changed
     end
     local function index(e)
+        e.check=tag(e.body)
         local stream=streams[e.source] or {cursor=0,high=0}
         streams[e.source]=stream
         stream[e.seq]=e
@@ -1266,7 +1327,10 @@ do
         local changed=replay(e.root,localEvent and e)
         if localEvent then
             emit(e.body,"E"..e.id)
+            advertise(e.root)
         else
+            local meta=data.versions[e.root]
+            if meta and meta.owner==me then advertise(e.root) end
             net.received=net.received+1
             if net.refresh then net.refresh(e.root) end
         end
@@ -1298,11 +1362,14 @@ do
             rows[#rows+1]=source.."~"..s.high
         end
         emit(table.concat(rows,"~"),rows[1])
+        advertise()
     end
     function net.sync()
         if data then manifest(true) end
     end
     local function restore()
+        evidence={}
+        data.verified=data.verified or {}
         streams,history,results,repairs={},{},{},{}
         if not data.journal then
             -- A fresh install must not reuse the old installation's event IDs.
@@ -1367,7 +1434,9 @@ do
     local function dispatch(sender,body)
         local f=split(body)
         local kind=f[1]
-        if kind=="E" or kind=="R" then
+        if kind=="V" and #f>=4 and #f%2==0 then
+            observe(sender,f)
+        elseif kind=="E" or kind=="R" then
             local e=parse("E"..body:sub(2))
             if kind=="E" and e.actor~=sender then return end
             local pending=repairs[e.source]
@@ -1395,10 +1464,12 @@ do
             if not s then return end
             local first=number(f[4],1,s.high)
             local last=number(f[5],first,first+23)
+            local roots={}
             for i=first,last do
                 local e=s[i]
-                if e then emit("R"..e.body:sub(2),"R"..e.id) end
+                if e then emit("R"..e.body:sub(2),"R"..e.id) roots[e.root]=true end
             end
+            advertise(nil,roots)
         end
     end
     function net.activate()
@@ -1588,29 +1659,62 @@ local function quantityDialog(w,data,examples,refresh)
     button(f,66,106,34,"-",function() sync((read() or 1)-1) end)
     button(f,199,106,34,"+",function() sync((read() or 0)+1) end)
     button(f,239,106,61,"Max",function() sync(limit) end)
-    local function accept()
-        if not order then return end
-        local n=read()
-        if not n then sync(nil) return end
-        local moved
-        if order.stage==stage and order.qty==limit then
-            moved=net.move(order.sample and demo or data,order,forward,n)
+    local caution=merchantFrame(mask,366,210)
+    textAt(caution,"GameFontNormalLarge",10,15,346,"CENTER"):SetText("Order may be outdated")
+    local summary=textAt(caution,"GameFontNormal",16,55,334,"CENTER")
+    local checked=textAt(caution,"GameFontHighlightSmall",16,80,334,"CENTER")
+    textAt(caution,"GameFontHighlight",12,106,342,"CENTER"):SetText("This order could already be filled or cancelled.")
+    textAt(caution,"GameFontHighlightSmall",12,127,342,"CENTER"):SetText("Check the remaining quantity before crafting.")
+    local pending
+    local function commit(o,first,n,confirmed)
+        if not confirmed and first and o.stage==1 and net.trust(o)=="Unverified" then
+            pending={order=o,n=n}
+            mask.root=o.root
+            summary:SetText(o.customer.."   •   "..n.." × "..o.item)
+            checked:SetText(net.lastCheck(o))
+            input:ClearFocus()
+            f:Hide()
+            caution:Show()
+            mask:Show()
+            return
         end
+        local moved=net.move(o.sample and demo or data,o,first,n)
         mask:Hide()
         if not moved then say("Order changed. Select the card again.") end
         refresh(moved)
+    end
+    button(caution,44,167,132,"Take Anyway",function()
+        if pending then commit(pending.order,true,pending.n,true) end
+    end)
+    button(caution,190,167,132,"Cancel",function() mask:Hide() end)
+    caution:Hide()
+    local function accept()
+        if not order or pending then return end
+        local n=read()
+        if not n then sync(nil) return end
+        if order.stage==stage and order.qty==limit then
+            return commit(order,forward,n)
+        end
+        mask:Hide()
+        say("Order changed. Select the card again.")
+        refresh()
     end
     local function cancel() mask:Hide() end
     button(f,44,211,132,"Accept",accept)
     button(f,190,211,132,"Cancel",cancel)
     input:SetScript("OnEnterPressed",accept)
     input:SetScript("OnEscapePressed",cancel)
-    mask:SetScript("OnHide",function() order=nil input:ClearFocus() end)
+    mask:SetScript("OnHide",function()
+        order,pending=nil,nil
+        input:ClearFocus()
+        caution:Hide()
+        f:Show()
+    end)
     mask:Hide()
     local function request(o,first,selected)
         if not net.valid(o) or not net.can(o,first) then say("Order changed or action not allowed.") return end
         if selected or o.qty==1 or o.partial==false or (o.stage==1 and not first) then
-            refresh(net.move(o.sample and demo or data,o,first,selected or o.qty))
+            commit(o,first,selected or o.qty)
             return
         end
         order,forward,stage,limit=o,first,o.stage,o.qty
@@ -2329,6 +2433,11 @@ local function createBoard()
         end
         GameTooltip:AddLine("#"..displayID(o.id).."  ·  "..B.columns[o.stage],1,1,1)
         if o.sample then GameTooltip:AddLine("Sample • resets on reload") end
+        local trust=net.trust(o)
+        if trust then
+            GameTooltip:AddDoubleLine("Order history",trust)
+            GameTooltip:AddLine(net.lastCheck(o),1,.82,.4)
+        end
         if net.data and not o.sample and o.stage>=2 then
             GameTooltip:AddLine("Concurrent claims can change this quantity after sync.",1,.78,.2,true)
         end
@@ -2387,7 +2496,13 @@ local function createBoard()
             if o and not o.members then
                 c.clock:SetText(duration((o.finished or stamp)-o.posted))
                 c.phase:SetText(duration(phaseTime(o,o.stage,stamp)))
-                c.tag:SetText((net.data and not o.sample and o.stage==2) and "Provisional" or (o.parts and (#o.parts.." parts") or B.columns[o.stage]))
+                local trust=o.stage==1 and net.trust(o)
+                if trust then
+                    local color=trust=="Verified" and "55ff88" or trust=="Replicated" and "ffdd55" or "ff9933"
+                    c.tag:SetText("|cff"..color..trust.."|r")
+                else
+                    c.tag:SetText((net.data and not o.sample and o.stage==2) and "Provisional" or (o.parts and (#o.parts.." parts") or B.columns[o.stage]))
+                end
             end
         end
     end

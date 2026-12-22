@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2f','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.3','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2f','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.3','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2f'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.3'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.2f (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.3 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.2f' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.3' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -990,7 +990,7 @@ print("Guild live orders: closed UI, split, receipt, release, packet loss, reloa
 # Only one crafter can take the last batch, even with interleaved requests.
 late.execute('guild="Terrace"; fire(nil,"PLAYER_GUILD_UPDATE"); openBoard()')
 pump([customer,late,worker])
-for vm in [worker,late]: vm.execute('stamp=200000; act(1,"Take Order",5)')
+for vm in [worker,late]: vm.execute('stamp=200000; act(1,"Take Order",5); assert(buttons["Take Anyway"].parent.visible); buttons["Take Anyway"]:OnClick()')
 pump([customer,late,worker])
 for vm in [customer,late,worker]:
     vm.execute('assert(not slots[1].visible and slots[7].order.qty==5 and slots[7].order.crafter=="Late" and not slots[8].visible)')
@@ -1025,8 +1025,8 @@ a=guild_client("Sarinn")
 b=guild_client("Arthur")
 owner.execute('create(100,"urgent")')
 pump([owner,a,b])
-a.execute('stamp=100100; act(1,"Take Order",70); act(7,"Mark as Ready",70)')
-b.execute('stamp=100101; act(1,"Take Order",50); act(7,"Mark as Ready",50)')
+a.execute('stamp=100100; act(1,"Take Order",70); buttons["Take Anyway"]:OnClick(); act(7,"Mark as Ready",70)')
+b.execute('stamp=100101; act(1,"Take Order",50); buttons["Take Anyway"]:OnClick(); act(7,"Mark as Ready",50)')
 pump([a])
 pump([b])
 pump([a,b],320)
@@ -1116,7 +1116,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.2f","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.3.3","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1149,6 +1149,7 @@ assert(slots[1].order.reward==10205)
 act(1,"Take Order",1)
 assert(slots[7].order.reward==3401 and slots[1].order.reward==6804)
 act(1,"Take Order",1)
+assert(buttons["Take Anyway"].parent.visible); buttons["Take Anyway"]:OnClick()
 assert(slots[7].order.reward==6803 and slots[1].order.reward==3402)
 act(7,"Mark as Ready",1)
 assert(slots[13].order.reward==3401 and slots[7].order.reward==3402)
@@ -1179,7 +1180,7 @@ a,b=guild_client("Customer"),guild_client("Worker")
 a.execute('create(5)')
 pump([a,b])
 a.execute('stamp=100100; act(1,"Edit"); fields[4]:SetText("2"); buttons["Save"]:OnClick()')
-b.execute('stamp=100101; act(1,"Take Order",5)')
+b.execute('stamp=100101; act(1,"Take Order",5); buttons["Take Anyway"]:OnClick()')
 pump([a,b])
 for vm in (a,b):
     vm.execute('assert(slots[1].order.reward==20000 and not slots[7].visible)')
@@ -1410,3 +1411,72 @@ centered("Save")
 assert(gold.text=="999999" and silver.text=="99" and copper.text=="99")
 """)
 print("Compact dialog, coin bounds and centering, tab order and full reward passed")
+
+# A local copy survives logout. Live evidence must not survive it.
+owner,worker,peer=[guild_client(n) for n in ("Daelus","Sarinn","Arthur")]
+owner.execute("create(20)")
+pump([owner,worker,peer])
+def trust(vm,level):
+    vm.execute('board:OnUpdate(); assert(slots[1].tag.text:find("'+level+'"),slots[1].tag.text)')
+trust(worker,"Verified")
+stale=snapshot(worker.globals().CraftsmensTerraceDB)
+# The last two replicas can agree after the customer has gone away.
+pump([worker,peer],400)
+trust(worker,"Replicated")
+pump([worker],400)
+trust(worker,"Unverified")
+worker.execute("""
+act(1,"Take Order",7)
+local warning=buttons["Take Anyway"].parent
+assert(warning.visible and slots[1].order.qty==20 and not slots[7].visible)
+for _,e in ipairs(elements) do
+    if e.parent==warning and e.text=="Cancel" then e:OnClick() end
+end
+assert(not warning.visible and slots[1].order.qty==20)
+function GetCursorPosition() return 10,10 end
+function api:GetEffectiveScale() return 1 end
+function api:IsMouseOver() return self==slots[7].parent end
+slots[1]:OnMouseDown(); slots[1]:OnDragStart(); slots[1]:OnDragStop()
+buttons.Accept:OnClick()
+assert(warning.visible and not slots[7].visible)
+buttons["Take Anyway"]:OnClick()
+assert(slots[7].order.qty==20 and not warning.visible)
+""")
+# Customer cancelled during a gap between sessions.
+owner.execute('act(1,"Cancel Order"); buttons["Cancel Order"]:OnClick()')
+pump([owner])
+worker=guild_client("Sarinn",stale)
+trust(worker,"Unverified")
+worker.execute('act(1,"Take Order",6); assert(buttons["Take Anyway"].parent.visible)')
+pump([worker,owner],80)
+worker.execute('assert(not slots[1].visible and not buttons["Take Anyway"].parent.visible); buttons["Take Anyway"]:OnClick(); assert(not slots[7].visible)')
+print("Verified, replicated, expiry, drag, cancel, reload and stale confirmation passed")
+
+# Customer mismatch invalidates a recent match even if the edit is lost.
+owner,worker=guild_client("Daelus"),guild_client("Sarinn")
+owner.execute('create(1)')
+pump([owner,worker])
+trust(worker,"Verified")
+owner.execute('act(1,"Edit"); fields[4]:SetText("5"); buttons["Save"]:OnClick()')
+pump([owner,worker],16,lambda src,dst,msg: dst=="Sarinn" and ":E~" in msg)
+trust(worker,"Unverified")
+worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and not slots[7].visible)')
+pump([owner,worker],340)
+worker.execute('assert(slots[1].order.reward==50000 and not buttons["Take Anyway"].parent.visible)')
+trust(worker,"Verified")
+print("Dropped price edit, conflicting customer evidence and recovery passed")
+
+# A rollback reuses the event ID, root and sequence but changes the contents.
+owner,worker=guild_client("Daelus"),guild_client("Sarinn")
+backup=snapshot(owner.globals().CraftsmensTerraceDB)
+owner.execute('create(20)')
+pump([owner,worker])
+trust(worker,"Verified")
+restored=guild_client("Daelus",backup)
+restored.execute('create(50); clock=8; stamp=100008; cmd("sync")')
+pump([restored,worker])
+assert set(restored.globals().ledger().journal.keys())==set(worker.globals().ledger().journal.keys())
+assert restored.globals().slots[1].order.root==worker.globals().slots[1].order.root
+trust(worker,"Unverified")
+worker.execute('assert(slots[1].order.qty==20); act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible)')
+print("Conflicting content under identical root, event ID and count detected")

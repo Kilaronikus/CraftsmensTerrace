@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.5** shares new orders and comments automatically over GUILD.
+Version **0.4.0a** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Install
@@ -73,7 +73,31 @@ prefix, word and substring matches. Scroll or use Up/Down and Enter.
 Hover for tooltips. Run `/cterrace catalog` for the local entry count,
 observed learned recipes on this character and latest scan status.
 Hidden or previously learned recipes may remain until observed again.
-Guild recipe exchange is planned for a later version.
+
+## Guild catalog preview
+
+Open a profession with filters cleared and wait for the scan to finish.
+Choose Catalog on the order board. Pick a profession, search for an item
+or use Craftsmen to browse one character's recipes. Counts show recent
+Terrace activity / known crafters. Green means a recent addon message or
+your own character. It cannot guarantee that someone is still online.
+Details shows output per craft and bag counts / required reagents.
+Click a reagent to look it up. New Order starts a public guild request.
+Craftsmen with no recorded recipe are absent. Unknown makers do not block
+ordering a valid item. Use Orders to return to the board.
+
+Opening your own profession shares your character name and GUID, profession,
+reported skill, output and ingredient IDs and quantities with your guild.
+Bag contents stay local. Other users can retain and relay your last snapshot
+while you are offline. Both sides need 0.4.0a for this feature. The B5 order
+protocol is unchanged. The catalog never takes priority over order messages.
+
+Unchanged scans generate no profession update. Changed professions transfer
+as a complete snapshot on request, up to 46,080 bytes. Filtered lists merge
+into prior results. Linked trades do not establish personal ownership.
+Open each profession again after upgrading. Profiles may become stale after
+a profession change. Optional and alternative reagent slots are not priced or
+automatically ordered. Check scan status with `/cterrace catalog`.
 
 ## Guild orders
 
@@ -173,7 +197,7 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.5 for the test.
+not a live roster. Both players should install 0.4.0a for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. B5 replies append the board protocol number. Legacy unversioned requests still get a legacy response.

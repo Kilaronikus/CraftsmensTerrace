@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.3.5 | Forever 16001
+Craftsmen's Terrace 0.4.0a | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -33,6 +33,17 @@ Gathering labels identify common Classic ores, stones, herbs, hides, leather and
 Search shows professions using an item first, then its producers if no uses are known.
 Open professions and the bank to build a persistent local catalog. Clear
 profession filters to index more recipes. /cterrace catalog shows scan counts.
+Open a profession with filters cleared and wait for the scan to finish.
+Choose Catalog on the order board. Pick a profession, search for an item
+or use Craftsmen to browse one character's recipes. Counts show recent
+Terrace activity / known crafters. Green means a recent addon message or
+your own character. It cannot guarantee that someone is still online.
+Details shows output per craft and bag counts / required reagents.
+Click a reagent to look it up. New Order starts a public guild request.
+Craftsmen with no recorded recipe are absent. Unknown makers do not block
+ordering a valid item. Use Orders to return to the board.
+Scanned professions and recipe IDs are automatically shared with your guild.
+B5 order sync remains compatible. Both users need 0.4.0a to exchange recipes.
 Quest, account-bound and bind-on-pickup items are excluded. Items that bind
 on equip or use remain eligible, as do enchantments. Older orders are kept.
 Type any part of a name. Scroll or use Up/Down, then Enter to select a match.
@@ -102,6 +113,7 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.4.0a - guild recipe directory and searchable catalog preview.
 Changelog 0.3.5 - compact closed orders, priority live traffic and version warnings.
 Changelog 0.3.4a - session-only Witnessed status for directly observed orders.
 Changelog 0.3.4 - B5 journal recovery, GUIDs and claim grace period.

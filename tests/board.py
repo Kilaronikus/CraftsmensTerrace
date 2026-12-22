@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.5','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.0a','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.5','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.0a','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.5'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.4.0a'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
 b.cmd('users')
-assert 'Alice-Forever  v0.3.5 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.4.0a (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.5' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.4.0a' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -1120,7 +1120,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.5","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.4.0a","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1586,8 +1586,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.3.5","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.3.5","0.9.1")+":5","Future")
+deliver(g,"R"+q[1:].replace("0.4.0a","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.4.0a","0.9.1")+":5","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1625,7 +1625,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.3.5","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.4.0a","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -1693,6 +1693,116 @@ def volume():
     assert len(g.out)==1 and ":M~" in g.out[1]
     print(f"3000 orders, 5500 events, 2500 archived, {size} JSON bytes, one {len(g.out[1])}-byte periodic packet passed")
 
+
+# Catalog uses item data supplied by the receiving game, not remote names.
+book_owner,reader=[guild_client(n) for n in ("Alchemist","Collector")]
+item_api="""
+C_Item={
+ GetItemInfo=function(id)
+   if id==929 then return itemInfo("Healing Potion",929,101) end
+   if id==2450 then return itemInfo("Briarthorn",2450,102) end
+   if id==118 then return itemInfo("Minor Healing Potion",118,103) end
+ end,
+ GetItemCount=function(id) return 3 end
+}
+function directory()
+ for _,t in pairs(CraftsmensTerraceDB.directories) do
+    if t['Player-123-Alchemist/Alchemy'] then return t['Player-123-Alchemist/Alchemy'] end
+ end
+end
+"""
+for vm in (book_owner,reader): vm.execute(item_api)
+book_owner.execute("""
+C_TradeSkillUI={
+ GetAllRecipeIDs=function() return {123,124} end,
+ GetBaseProfessionInfo=function() return {professionName="Alchemy",skillLevel=225,maxSkillLevel=300} end,
+ GetRecipeInfo=function(id) return {name="Potion",learned=id==123} end,
+ GetRecipeSchematic=function(id) return {outputItemID=id==123 and 929 or 118,quantityMin=1,quantityMax=2,
+   reagentSlotSchematics={{quantityRequired=2,reagents={{itemID=2450}}}}} end
+}
+fire(nil,"TRADE_SKILL_SHOW"); timer()
+assert(directory().rank==225 and directory().recipes[123].materials[2450]==2 and not directory().recipes[124])
+""")
+pump([book_owner,reader],60)
+reader.execute("""
+assert(directory().recipes[123].low==1 and directory().recipes[123].high==2)
+buttons.Catalog:OnClick()
+function findRow(label)
+ for _,e in ipairs(elements) do
+    if e.visible and e.row and e.row.label==label then return e end
+ end
+end
+assert(findRow("Alchemy") and findRow("Healing Potion").row.right=="1/1")
+findRow("Healing Potion"):OnClick()
+assert(findRow("Briarthorn") and findRow("Healing Potion"))
+buttons.Craftsmen:OnClick()
+findRow("Alchemist"):OnClick()
+buttons["New Order"]:OnClick()
+assert(fields[1].text=="Healing Potion")
+buttons["Create Order"]:OnClick()
+assert(slots[1].order.itemID==929 and slots[1].order.customer=="Collector")
+""")
+late=guild_client("Visitor")
+late.execute(item_api)
+pump([reader,late],96)
+late.execute('assert(directory().name=="Alchemist" and directory().recipes[123].materials[2450]==2)')
+print("Local schematic, guild snapshot, offline relay, craftsmen view and order creation passed")
+book_owner.execute("""
+C_TradeSkillUI.GetAllRecipeIDs=nil
+C_TradeSkillUI.GetFilteredRecipeIDs=function() return {124} end
+C_TradeSkillUI.GetRecipeInfo=function(id) return {learned=true,name="Potion"} end
+fire(nil,"TRADE_SKILL_SHOW"); timer()
+assert(directory().recipes[123] and directory().recipes[124])
+C_TradeSkillUI.IsTradeSkillLinked=function() return true end
+C_TradeSkillUI.GetRecipeInfo=function(id) return {learned=false,name="Potion"} end
+fire(nil,"TRADE_SKILL_SHOW"); timer()
+assert(directory().recipes[124])
+""")
+print("Filtered scan preserves unrelated recipes and ignores linked trades passed")
+classic=guild_client("Alchemist")
+classic.execute(item_api+"""
+function GetTradeSkillLine() return "Alchemy",150,225 end
+function GetNumTradeSkills() return 2 end
+function GetTradeSkillInfo(i) return "Potion",i==1 and "header" or "optimal" end
+function GetTradeSkillItemLink(i) return "item:929" end
+function GetTradeSkillRecipeLink(i) return "enchant:123" end
+function GetTradeSkillNumMade(i) return 1,1 end
+function GetTradeSkillNumReagents(i) return 1 end
+function GetTradeSkillReagentItemLink(i,j) return "item:2450" end
+function GetTradeSkillReagentInfo(i,j) return "Briarthorn",102,2 end
+fire(nil,"TRADE_SKILL_SHOW"); timer()
+assert(directory().source=="classic" and directory().recipes[123].materials[2450]==2)
+""")
+print("Classic profession window, header exclusion and ingredient counts passed")
+
+# A complete profession must be applied atomically, behind live order traffic.
+producer,viewer=guild_client("Alchemist"),guild_client("Apprentice")
+for vm in (producer,viewer): vm.execute(item_api)
+pump([producer,viewer])
+producer.execute("""
+C_TradeSkillUI={
+ GetAllRecipeIDs=function() local ids={} for i=1,200 do ids[i]=i end return ids end,
+ GetBaseProfessionInfo=function() return {name="Alchemy",skillLevel=300,maxSkillLevel=300} end,
+ GetRecipeInfo=function(id) return {name="Recipe",learned=true} end,
+ GetRecipeSchematic=function(id) return {outputItemID=929,quantityMin=1,quantityMax=1,
+  reagentSlotSchematics={{quantityRequired=1,reagents={{itemID=2450}}}}} end
+}
+fire(nil,"TRADE_SKILL_SHOW")
+for i=1,8 do timer(); assert(not directory()) end
+timer(); assert(directory().recipes[200])
+""")
+pump([producer,viewer],5)
+viewer.execute('assert(not directory())')
+producer.execute("create(5)")
+pump([producer,viewer],6)
+viewer.execute('assert(not directory() and slots[1].order.qty==5)')
+pump([producer,viewer],100)
+viewer.execute('assert(directory().recipes[200] and directory().recipes[1])')
+before=snapshot(viewer.globals().CraftsmensTerraceDB)
+viewer=guild_client("Apprentice",before)
+viewer.execute(item_api+'assert(directory().recipes[150].materials[2450]==1)')
+producer.execute('fire(nil,"TRADE_SKILL_SHOW"); for i=1,9 do timer() end; step(.25); assert(#out==0)')
+print("200-recipe atomic snapshot, live order priority, persistence and no duplicate scan traffic passed")
 
 def stress():
     clients=[guild_client("User"+str(i),closed=i>20) for i in range(100)]

@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.5"
+local prefix, version = "CTerrace01", "0.4.0a"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -573,6 +573,57 @@ local function scanBags(bank)
         for bag=0,last do scan(bag) end
     end
 end
+local book={change=0}
+function book.directory()
+    local key=net.data and net.tag or ("local:"..tostring(UnitGUID("player")))
+    db.directories=db.directories or {}
+    db.directories[key]=db.directories[key] or {}
+    return db.directories[key]
+end
+local function scanClassic()
+    if not GetTradeSkillLine or not GetNumTradeSkills or not GetTradeSkillInfo then return end
+    local ok,name,rank,cap=pcall(GetTradeSkillLine)
+    local n=query(GetNumTradeSkills)
+    if not ok or not name or name=="UNKNOWN" or not n or n<1 then return end
+    local rows,ids={},{}
+    for i=1,n do
+        local title,kind=GetTradeSkillInfo(i)
+        if title and kind~="header" and kind~="subheader" then
+            local link=query(GetTradeSkillItemLink,i) or ""
+            local spell=query(GetTradeSkillRecipeLink,i) or ""
+            local item=tonumber(link:match("item:(%d+)"))
+            local id=tonumber(spell:match("enchant:(%d+)") or spell:match("spell:(%d+)") or link:match("enchant:(%d+)"))
+            if not id and item then id=100000000+item end
+            if id then
+                local low,high
+                if GetTradeSkillNumMade then low,high=GetTradeSkillNumMade(i) end
+                local slots={}
+                for j=1,query(GetTradeSkillNumReagents,i) or 0 do
+                    local r=query(GetTradeSkillReagentItemLink,i,j) or ""
+                    local _,_,amount=GetTradeSkillReagentInfo(i,j)
+                    slots[j]={quantityRequired=amount,reagents={{itemID=tonumber(r:match("item:(%d+)"))}}}
+                end
+                rows[id]={name=title,learned=true,icon=query(GetTradeSkillIcon,i),
+                    schematic={outputItemID=item,quantityMin=low,quantityMax=high,reagentSlotSchematics=slots}}
+                ids[#ids+1]=id
+            end
+        end
+    end
+    return ids,{name=name,skillLevel=rank,maxSkillLevel=cap},rows
+end
+local function recipeData(spec,output)
+    local r={output=output or 0,low=spec and spec.quantityMin or 0,high=spec and spec.quantityMax or 0,materials={}}
+    for _,slot in ipairs(spec and spec.reagentSlotSchematics or {}) do
+        if slot.required~=false then
+            local choices=slot.reagents or {}
+            local id=choices[1] and choices[1].itemID
+            if #choices==1 and id and id>0 and (slot.quantityRequired or 0)>0 then
+                r.materials[id]=(r.materials[id] or 0)+slot.quantityRequired
+            else r.partial=true end
+        end
+    end
+    return r
+end
 local scanRound=0
 local function queueRecipes()
     scanRound=scanRound+1
@@ -582,28 +633,43 @@ local function queueRecipes()
         if round~=scanRound then return end
         local guid=UnitGUID("player")
         if not guid or query(api.IsDataSourceChanging) then scanStatus="not ready" return end
-        local ids=query(api.GetFilteredRecipeIDs) or query(api.GetAllRecipeIDs)
-        if type(ids)~="table" then scanStatus="no recipe list" return end
+        local ids=query(api.GetAllRecipeIDs)
+        local full=type(ids)=="table" and #ids>0
+        if not full then ids=query(api.GetFilteredRecipeIDs) end
         local profession=query(api.GetBaseProfessionInfo) or query(api.GetChildProfessionInfo)
+        local classic
+        if type(ids)~="table" or #ids==0 then
+            local ok,list,info,rows=pcall(scanClassic)
+            if ok and list then ids,profession,classic=list,info,rows end
+        end
+        if type(ids)~="table" or #ids==0 then scanStatus="no recipe list" return end
         local label=profession and (profession.professionName or profession.name)
+        if not label and GetTradeSkillLine then
+            local ok,title,rank,cap=pcall(GetTradeSkillLine)
+            if ok and title and title~="UNKNOWN" then
+                profession,label={skillLevel=rank,maxSkillLevel=cap},title
+            end
+        end
         local own=not (query(api.IsTradeSkillLinked) or query(api.IsTradeSkillGuild)
-            or query(api.IsTradeSkillNPCCrafting))
+            or query(api.IsTradeSkillNPCCrafting) or query(IsTradeSkillLinked))
         local known=db.learnedRecipes[guid] or {}
         if own then db.learnedRecipes[guid]=known end
-        local pos=1
+        local pos,found,removed=1,{},{}
+        local directory=book.directory()
         local function batch()
-            if round~=scanRound then return end
+            if round~=scanRound or directory~=book.directory() then return end
             for i=pos,math.min(pos+23,#ids) do
                 local id=ids[i]
-                local recipe=query(api.GetRecipeInfo,id)
+                local recipe=classic and classic[id] or query(api.GetRecipeInfo,id)
                 if recipe then
-                    local spec=query(api.GetRecipeSchematic,id,false)
+                    local spec=recipe.schematic or query(api.GetRecipeSchematic,id,false)
                     local output=spec and spec.outputItemID or recipe.outputItemID
+                    local enchant=recipe.name and (recipe.name:match("^Enchant .+ %- .+") or
+                        (Enum and Enum.TradeskillRecipeType and recipe.recipeType and
+                            recipe.recipeType==Enum.TradeskillRecipeType.Enchant))
                     if output and output>0 then
                         readItem(output,"createdBy",label)
-                    elseif recipe.name and (recipe.name:match("^Enchant .+ %- .+") or
-                        (Enum and Enum.TradeskillRecipeType and recipe.recipeType and
-                            recipe.recipeType==Enum.TradeskillRecipeType.Enchant)) then
+                    elseif enchant then
                         addProfession(remember(id,recipe.name,recipe.icon,true),"createdBy",label)
                     end
                     for _,slot in ipairs(spec and spec.reagentSlotSchematics or {}) do
@@ -611,12 +677,37 @@ local function queueRecipes()
                     end
                     if own and type(recipe.learned)=="boolean" then
                         known[id]=recipe.learned and (output or true) or nil
-                    end
-                end
+                        if not recipe.learned then removed[id]=true
+                        elseif (output and output>0) or enchant then
+                            found[id]=recipeData(spec,output)
+                            if not spec then found[id].partial=true full=false end
+                        else full=false end
+                    else full=false end
+                else full=false end
             end
             pos=pos+24
-            if pos<=#ids then C_Timer.After(.03,batch)
-            else scanStatus=(label or "recipes").." ("..#ids..")" end
+            if pos<=#ids then C_Timer.After(.03,batch) return end
+            local source=classic and "classic" or full and "all" or "filtered"
+            scanStatus=(label or "recipes").." ("..#ids..", "..source..")"
+            if own and label and label~="" and (next(found) or next(removed)) then
+                local key=guid.."/"..label
+                local old=directory[key]
+                if not full and old then
+                    for id,r in pairs(old.recipes) do
+                        if not found[id] and not removed[id] then found[id]=r end
+                    end
+                end
+                if old then
+                    for id,r in pairs(found) do
+                        local prev=old.recipes[id]
+                        if r.partial and not next(r.materials) and prev and prev.output==r.output then found[id]=prev end
+                    end
+                end
+                local trade={guid=guid,name=UnitName("player"),label=label,recipes=found,
+                    rank=profession.skillLevel or 0,cap=profession.maxSkillLevel or 0,
+                    at=now(),source=source}
+                book.publish(directory,key,trade)
+            end
         end
         batch()
     end
@@ -1023,14 +1114,126 @@ do
         -- Leave room for player actions even during a large journal repair.
         if #queue>=150 or (#queue>=120 and kind~="E") or (#queue>=100 and kind=="V") then return false end
         serial=serial+1
-        local q={body=body,key=key,pos=1,id=packetPrefix..serial,n=math.ceil(#body/168),urgent=kind=="E"}
-        if q.urgent then
-            local pos=1
-            while queue[pos] and queue[pos].urgent do pos=pos+1 end
-            table.insert(queue,pos,q)
-        else queue[#queue+1]=q end
+        local background=kind=="J" or kind=="F" or kind=="P"
+        if background and #queue>=60 then return false end
+        local priority=kind=="E" and 1 or background and 3 or 2
+        local q={body=body,key=key,pos=1,id=packetPrefix..serial,n=math.ceil(#body/168),priority=priority}
+        local pos=#queue+1
+        while pos>1 and queue[pos-1].priority>priority do pos=pos-1 end
+        table.insert(queue,pos,q)
         return q
     end
+    -- Profession snapshots are independent of the order journal. Send IDs
+    -- and counts only. Item names, icons and binding rules come from the client.
+    local function packTrade(t)
+        local rows={}
+        for id,r in pairs(t.recipes) do
+            local parts={}
+            for item,count in pairs(r.materials) do parts[#parts+1]=item..":"..count end
+            table.sort(parts)
+            rows[#rows+1]=table.concat({id,r.output,r.low,r.high,r.partial and 1 or 0,table.concat(parts,",")},":")
+        end
+        table.sort(rows)
+        return table.concat({enc(t.name),t.rank,t.cap,t.source,table.concat(rows,";")},"~")
+    end
+    local function offerTrades(single)
+        if not data then return end
+        local rows,page={"J"},1
+        local function flush()
+            if #rows>1 then emit(table.concat(rows,"~"),"J"..(single or "")..":"..page) end
+            rows,page={"J"},page+1
+        end
+        for key,t in pairs(book.directory()) do
+            if not single or key==single then
+                rows[#rows+1]=enc(key)
+                rows[#rows+1]=t.at
+                rows[#rows+1]=t.hash
+                if #rows>=97 then flush() end
+            end
+        end
+        flush()
+    end
+    function book.publish(directory,key,t)
+        local old=directory[key]
+        local packed=packTrade(t)
+        t.hash=checksum(packed)
+        if #packed+#enc(key)+40>46080 then scanStatus="Profile too large to share: "..t.label end
+        if old and old.hash==t.hash then book.change=book.change+1 return end
+        t.at=math.max(t.at,old and old.at+1 or 0)
+        directory[key]=t
+        book.change=book.change+1
+        offerTrades(key)
+    end
+    function book.active(id)
+        return id==UnitGUID("player") or (live and (live[id] or 0)>GetTime())
+    end
+    local function unpackTrade(f)
+        local owner,label=dec(f[2],128):match("^([%w%-]+)/(.+)$")
+        assert(owner and #owner<=32 and #label<=80)
+        local t={guid=owner,label=label,at=number(f[3],1,now()+300),hash=f[4],
+            name=dec(f[5],64),rank=number(f[6],0,9999),cap=number(f[7],0,9999),
+            source=f[8],recipes={}}
+        assert(t.name~="" and (t.source=="classic" or t.source=="filtered" or t.source=="all"))
+        for row in f[9]:gmatch("[^;]+") do
+            local id,out,low,high,partial,list=row:match("^(%d+):(%d+):(%d+):(%d+):([01]):(.*)$")
+            local r={output=number(out,0,99999999),low=number(low,0,9999),high=number(high,0,9999),
+                materials={},partial=partial=="1"}
+            for token in list:gmatch("[^,]+") do
+                local item,count=token:match("^(%d+):(%d+)$")
+                r.materials[number(item,1,99999999)]=number(count,1,9999)
+            end
+            t.recipes[number(id,1,199999999)]=r
+        end
+        assert(checksum(packTrade(t))==t.hash)
+        return t
+    end
+    local function tradePacket(peer,f)
+        local directory=book.directory()
+        if f[1]=="J" and #f%3==1 then
+            for i=2,#f,3 do
+                local key=dec(f[i],128)
+                local owner=key:match("^([%w%-]+)/")
+                local old=directory[key]
+                local at=number(f[i+1],1,now()+300)
+                if owner and owner~=guid and (not old or at>old.at or (at==old.at and f[i+2]>old.hash)) then
+                    local k="F"..key
+                    if not cooldown[k] or cooldown[k]<GetTime() then
+                        if emit("F~"..peer.."~"..f[i],k) then cooldown[k]=GetTime()+20 end
+                    end
+                end
+            end
+        elseif f[1]=="F" and #f==3 and f[2]==guid then
+            local key=dec(f[3],128)
+            local t=directory[key]
+            if t then emit(table.concat({"P",enc(key),t.at,t.hash,packTrade(t)},"~"),"P"..key) end
+        elseif f[1]=="P" and #f==9 then
+            local key=dec(f[2],128)
+            local t=unpackTrade(f)
+            local old=directory[key]
+            if t.guid==guid or (old and (old.at>t.at or (old.at==t.at and old.hash>=t.hash))) then return end
+            directory[key]=t
+            cooldown["F"..key]=nil
+            book.change=book.change+1
+            local items={}
+            for id,r in pairs(t.recipes) do
+                if r.output>0 then items[#items+1]={r.output,"createdBy"}
+                else
+                    local info=query(C_Spell and C_Spell.GetSpellInfo,id)
+                    if info and info.name then addProfession(remember(id,info.name,info.iconID,true),"createdBy",t.label) end
+                end
+                for item in pairs(r.materials) do items[#items+1]={item,"usedBy"} end
+            end
+            local pos=1
+            local function batch()
+                if directory~=book.directory() then return end
+                for i=pos,math.min(pos+19,#items) do readItem(items[i][1],items[i][2],t.label) end
+                pos=pos+20
+                if pos<=#items then C_Timer.After(.1,batch) end
+            end
+            batch()
+        end
+    end
+
     -- Optional B5 attestations. Only matching, recent observations in this
     -- session count. Persist the date for display, never the trust level.
     local evidence,ttl={},90
@@ -1509,6 +1712,10 @@ do
         local kind=hello and "H" or "M"
         emit(kind.."~"..#keys.."~"..digest,kind)
         advertise()
+        if hello~=nil or not cooldown.directory or cooldown.directory<GetTime() then
+            offerTrades()
+            cooldown.directory=GetTime()+300
+        end
     end
     function net.sync()
         if data then manifest(true) end
@@ -1612,7 +1819,9 @@ do
     local function dispatch(sender,peer,body)
         local f=split(body)
         local kind=f[1]
-        if kind=="V" and #f>=4 and #f%2==0 then
+        if kind=="J" or kind=="F" or kind=="P" then
+            tradePacket(peer,f)
+        elseif kind=="V" and #f>=4 and #f%2==0 then
             observe(peer,f)
         elseif kind=="E" or kind=="R" then
             local e=parse("E"..body:sub(2))
@@ -2572,6 +2781,279 @@ local function guildFlag(card)
     end
     return flag
 end
+-- Built on first use so catalog controls never take focus from an order.
+function book.window(w,open)
+    local page=CreateFrame("Frame",nil,w)
+    page:SetPoint("TOPLEFT",16,-54)
+    page:SetSize(815,484)
+    page:SetFrameLevel(w:GetFrameLevel()+12)
+    page:EnableMouse(true)
+    fill(page,.085,.062,.044,1)
+    parchment(page,2,.18)
+    local mode,filter,chosen="Catalog","*",nil
+    local search=CreateFrame("EditBox",nil,page,"InputBoxTemplate")
+    search:SetPoint("TOPLEFT",85,-7)
+    search:SetSize(350,24)
+    search:SetAutoFocus(false)
+    search:SetMaxLetters(80)
+    textAt(page,"GameFontNormal",12,12,70):SetText("Search")
+    local available=CreateFrame("CheckButton",nil,page,"UICheckButtonTemplate")
+    available:SetPoint("TOPLEFT",462,-6)
+    available:SetSize(26,26)
+    textAt(page,"GameFontNormalSmall",490,13,153):SetText("Known craftsmen only")
+    local scan=textAt(page,"GameFontHighlightSmall",8,420,795)
+    local build,order,details
+    local function list(x,width,rows)
+        local pane=CreateFrame("Frame",nil,page)
+        pane:SetPoint("TOPLEFT",x,-40)
+        pane:SetSize(width,370)
+        fill(pane,.36,.26,.13,1)
+        fill(pane,.064,.047,.031,1,1,"BORDER")
+        parchment(pane,2,.17)
+        strip(pane,1,1,width-2,29,.18,.125,.075,"ARTWORK")
+        local header=textAt(pane,"GameFontNormal",9,9,width-18)
+        local counter=textAt(pane,"GameFontHighlightSmall",6,350,width-12,"CENTER")
+        local entries,buttons,offset={},{},0
+        local function paint()
+            offset=math.max(0,math.min(offset,#entries-rows))
+            for i,b in ipairs(buttons) do
+                local e=entries[offset+i]
+                b.row=e
+                if e then
+                    b.bg:SetColorTexture(.64,.42,.12,e.selected and .48 or (i%2==0 and .08 or 0))
+                    b.icon:SetTexture(e.icon)
+                    b.label:SetPoint("LEFT",e.icon and 34 or 8,0)
+                    b.label:SetWidth(width-(e.icon and 46 or 20)-(e.right and 62 or 0))
+                    b.label:SetText(e.label)
+                    b.right:SetText(e.right or "")
+                    b:Show()
+                else b:Hide() end
+            end
+            counter:SetText(#entries>rows and ((offset+1).." - "..math.min(#entries,offset+rows).." / "..#entries) or "")
+        end
+        local function scroll(_,delta) offset=offset-delta*3 paint() end
+        pane:EnableMouseWheel(true)
+        pane:SetScript("OnMouseWheel",scroll)
+        for i=1,rows do
+            local b=CreateFrame("Button",nil,pane)
+            b:SetPoint("TOPLEFT",2,-32-(i-1)*31)
+            b:SetSize(width-4,30)
+            b.bg=fill(b,.3,.2,.12,.1)
+            b.hover=fill(b,1,.78,.25,.14,0,"ARTWORK")
+            b.hover:Hide()
+            b.icon=b:CreateTexture(nil,"ARTWORK")
+            b.icon:SetSize(24,24)
+            b.icon:SetPoint("LEFT",4,0)
+            b.label=textAt(b,"GameFontHighlightSmall",0,0,width-10)
+            b.label:ClearAllPoints()
+            b.right=textAt(b,"GameFontNormalSmall",width-75,9,64,"RIGHT")
+            b:EnableMouseWheel(true)
+            b:SetScript("OnMouseWheel",scroll)
+            b:SetScript("OnClick",function(self) if self.row and self.row.click then self.row.click() end end)
+            b:SetScript("OnEnter",function(self)
+                local e=self.row
+                if not e then return end
+                if e.click then self.hover:Show() end
+                if e.id and GameTooltip.SetItemByID then
+                    GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+                    GameTooltip:SetItemByID(e.id)
+                    GameTooltip:Show()
+                elseif e.updated then
+                    GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+                    GameTooltip:SetText("Last change: "..duration(now()-e.updated).." ago")
+                    GameTooltip:Show()
+                end
+            end)
+            b:SetScript("OnLeave",function(self)
+                self.hover:Hide()
+                if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+            end)
+            buttons[i]=b
+        end
+        return function(title,items,reset)
+            entries=items
+            if reset then offset=0 end
+            header:SetText(title)
+            paint()
+        end
+    end
+    local left=list(1,188,10)
+    local middle=list(195,315,10)
+    local right=list(516,298,10)
+    local function sorted(map)
+        local out={}
+        for _,e in pairs(map) do out[#out+1]=e end
+        table.sort(out,function(a,b)
+            if a.people and b.people and (#a.people>0)~=(#b.people>0) then return #a.people>0 end
+            if a.label==b.label then return a.key<b.key end
+            return a.label<b.label
+        end)
+        return out
+    end
+    local function itemRow(e)
+        return {id=e.id,icon=e.icon or "Interface\\Icons\\INV_Misc_QuestionMark",label=e.title}
+    end
+    local function selectFilter(key)
+        filter,chosen=key,nil
+        build(true)
+    end
+    local function selectItem(e)
+        search:SetText(e.title)
+        filter,chosen="*",nil
+        available:SetChecked(false)
+        build(true)
+    end
+    local function showDetails(row,reset)
+        local content={}
+        order=nil
+        if row then
+            local e,r=row.item,row.recipe
+            order=e
+            content[1]=itemRow(e)
+            if r then
+                local yield=r.low>0 and (r.low..(r.high>r.low and ("-"..r.high) or "")) or "?"
+                content[#content+1]={label="|cffffd100"..row.trade.."|r",right="×"..yield}
+                content[#content+1]={label="|cffffd100Reagents per craft|r",right="Bag / req."}
+                local mats={}
+                for id,n in pairs(r.materials) do
+                    local mat=catalog["i"..id]
+                    local line=mat and itemRow(mat) or {id=id,label="Item #"..id}
+                    local count=query((C_Item and C_Item.GetItemCount) or GetItemCount,id,false)
+                    local color=count and (count>=n and "77ff88" or "ff7777") or "cccccc"
+                    line.right="|cff"..color..(count or "?").." / "..n.."|r"
+                    line.key=id
+                    if mat then line.click=function() selectItem(mat) end end
+                    mats[id]=line
+                end
+                for _,line in ipairs(sorted(mats)) do content[#content+1]=line end
+                if r.partial or not next(mats) then content[#content+1]={label="|cffc0a985Incomplete reagent data|r"} end
+            else content[#content+1]={label=professionLabel(e) or "No recipe recorded"} end
+            content[#content+1]={label="|cffffd100Craftsmen ("..#row.people..")|r"}
+            if #row.people==0 then content[#content+1]={label="No known craftsmen"} end
+            for _,t in ipairs(row.people) do
+                local active=book.active(t.guid)
+                content[#content+1]={label=(active and "|cff83ff87" or "|cffc0b4a2")..t.name.."|r",
+                    right=t.rank>0 and (t.rank.."/"..t.cap) or "",updated=t.at,
+                    click=function() mode="Craftsmen" selectFilter(t.guid) end}
+            end
+        else
+            content[1]={label="Open a profession to scan recipes."}
+            content[2]={label="Clear filters to see more items."}
+        end
+        right("Details",content,reset)
+        details:SetEnabled(order~=nil)
+    end
+    local lastChange,lastRevision
+    build=function(reset,newSelection)
+        lastChange,lastRevision=book.change,revision
+        local q=(search:GetText() or ""):lower():match("^%s*(.-)%s*$")
+        local filters,recipes,covered,skills={},{},{},{}
+        local function addFilter(key,label)
+            if not label or filters[key] then return end
+            filters[key]={key=key,label=label,selected=filter==key,click=function() selectFilter(key) end}
+        end
+        for _,t in pairs(book.directory()) do
+            local byName=mode=="Craftsmen"
+            local key=byName and t.guid or t.label
+            addFilter(key,byName and t.name or t.label)
+            if byName and key==filter then
+                local rank=t.rank>0 and (" "..t.rank.."/"..t.cap) or ""
+                skills[#skills+1]=t.label..rank
+            end
+            for id,r in pairs(t.recipes) do
+                local entry=(r.output>0 and "i"..r.output or "s"..id)
+                local e=catalog[entry]
+                if e and (e.orderable or e.spellID) then
+                    covered[entry]=true
+                    local k=entry.."/"..id
+                    local row=recipes[k]
+                    if not row then
+                        row=itemRow(e)
+                        row.item,row.key,row.people,row.trade=e,k,{},t.label
+                        recipes[k]=row
+                    end
+                    if not row.updated or row.updated<t.at then row.recipe,row.updated=r,t.at end
+                    row.people[#row.people+1]=t
+                    if filter=="*" or filter==key then row.include=true end
+                end
+            end
+        end
+        if mode=="Catalog" and not available:GetChecked() then
+            for k,e in pairs(catalog) do
+                if not covered[k] and (e.orderable or e.spellID) then
+                    local source=gatheredBy[e.id]
+                    if source then addFilter(source,source) end
+                    for _,role in ipairs({"createdBy","usedBy"}) do
+                        for label in pairs(e[role] or {}) do addFilter(label,label) end
+                    end
+                    if filter=="*" or source==filter or (e.createdBy and e.createdBy[filter]) or (e.usedBy and e.usedBy[filter]) then
+                        local row=itemRow(e)
+                        row.item,row.key,row.people,row.include=e,k,{},true
+                        recipes[k]=row
+                    end
+                end
+            end
+        end
+        local options=sorted(filters)
+        table.insert(options,1,{label=mode=="Craftsmen" and "All craftsmen" or "All professions",
+            selected=filter=="*",click=function() selectFilter("*") end})
+        left(mode,options,false)
+        local items,selected={},nil
+        for _,row in ipairs(sorted(recipes)) do
+            local matches=row.label:lower():find(q,1,true)
+            if not matches and mode=="Craftsmen" then
+                for _,person in ipairs(row.people) do
+                    if person.name:lower():find(q,1,true) or person.label:lower():find(q,1,true) then matches=true break end
+                end
+            end
+            if row.include and matches then
+                table.sort(row.people,function(a,b) return a.name<b.name end)
+                local active=0
+                for _,t in ipairs(row.people) do if book.active(t.guid) then active=active+1 end end
+                row.right=#row.people>0 and (active.."/"..#row.people) or ""
+                items[#items+1]=row
+                row.click=function() chosen=row.key build(false,true) end
+                if row.key==chosen then selected=row end
+            end
+        end
+        selected=selected or items[1]
+        if selected then chosen=selected.key selected.selected=true end
+        middle("Items ("..#items..")",items,reset)
+        showDetails(selected,reset or newSelection)
+        table.sort(skills)
+        scan:SetText(#skills>0 and table.concat(skills,"   •   ") or
+            ("Open your profession to scan.  •  Green = recent Terrace activity  •  "..(scanStatus or "idle")))
+    end
+    search:SetScript("OnTextChanged",function(_,user) if user then chosen=nil build(true) end end)
+    search:SetScript("OnEscapePressed",function(self) self:ClearFocus() page:Hide() end)
+    available:SetScript("OnClick",function() build(true) end)
+    button(page,695,6,112,"Clear",function() search:SetText("") available:SetChecked(false) selectFilter("*") end)
+    button(page,5,451,104,"Orders",function() page:Hide() end)
+    for i,label in ipairs({"Catalog","Craftsmen"}) do
+        button(page,8+i*113,451,110,label,function() mode=label search:SetText("") selectFilter("*") end)
+    end
+    details=button(page,654,451,154,"New Order",function()
+        if not order then return end
+        page:Hide()
+        open({item=order.title,qty=1,icon=order.icon,itemID=order.id,spellID=order.spellID},"copy")
+    end)
+    page:SetScript("OnHide",function() search:ClearFocus() end)
+    page:SetScript("OnShow",function() build(false) end)
+    local nextPaint,nextActivity=0,GetTime()+15
+    page:SetScript("OnUpdate",function()
+        local t=GetTime()
+        if t<nextPaint then return end
+        nextPaint=t+.3
+        if lastChange~=book.change or lastRevision~=revision or t>=nextActivity then
+            nextActivity=t+15
+            build(false)
+        end
+    end)
+    page:Show()
+    build(true)
+    return page
+end
+
 local boardNumber=0
 local function createBoard()
     local data = net.data or localOrders()
@@ -2907,7 +3389,10 @@ local function createBoard()
         end
     end
     for i=1,#B.columns do makeColumn(i) end
-    local hint = textAt(w,"GameFontHighlightSmall",423,515,width-705,"CENTER")
+    local browser
+    button(w,438,508,123,"Catalog",function()
+        if browser then browser:Show() else browser=book.window(w,open) end
+    end)
     local group=CreateFrame("CheckButton",nil,w,"UICheckButtonTemplate")
     group:SetSize(26,26)
     group:SetPoint("TOPLEFT",289,-507)
@@ -2950,7 +3435,7 @@ local function createBoard()
             render(col)
         end
         toggle:SetText(prefs.hidden and B.display or B.hide)
-        hint:SetText((prefs.hidden or data.mine) and "Total / Stage time" or "[Demo] resets on reload")
+
     end
     request,quantityMask=quantityDialog(w,data,rows,refresh)
     open,mask,updateTiming=orderDialog(w,data,refresh,rows,request)
@@ -2975,6 +3460,7 @@ local function createBoard()
     end)
     w:SetScript("OnShow",function() fit() tick() end)
     w:SetScript("OnHide",function()
+        if browser then browser:Hide() end
         stopDrag(true)
         quantityMask:Hide()
         mask:Hide()

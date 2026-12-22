@@ -1127,10 +1127,10 @@ local function guildFlag(card)
     flag:EnableMouse(false)
     -- Feather the five edges independently, including the two sides of the notch.
     local function edge(x,y,length,angle)
-        for i,alpha in ipairs({.24,.13,.065,.03}) do
+        for i,alpha in ipairs({.21,.15,.10,.064,.038,.018}) do
             local glow=flag:CreateTexture(nil,"BACKGROUND")
             glow:SetPoint("CENTER",flag,"TOPLEFT",x,-y)
-            glow:SetSize(length,2*i)
+            glow:SetSize(length+i*.65,2.5*i)
             glow:SetRotation(angle)
             glow:SetColorTexture(1,.65,.12,alpha)
             glow:SetBlendMode("ADD")
@@ -1143,15 +1143,41 @@ local function guildFlag(card)
     edge(5.5,24,math.sqrt(157),slope)
     edge(16.5,24,math.sqrt(157),-slope)
 
-    -- Classic's 32x64 microbutton includes its bezel. Crop the untinted
-    -- Guild & Communities cloth and omit the button background below the V.
+    -- Sample the live button's UVs, including when its art lives in an atlas.
+    local button=GuildMicroButton
+    local normal=button and button.GetNormalTexture and button:GetNormalTexture()
+    local texture=normal and normal:GetTexture()
+    local uv=texture and {normal:GetTexCoord()}
+    local function point(x,y)
+        local u,v=.25+x*.5/22,.19+y*.62/27
+        return uv[1]+(uv[5]-uv[1])*u+(uv[3]-uv[1])*v,
+               uv[2]+(uv[6]-uv[2])*u+(uv[4]-uv[2])*v
+    end
+    local function block(x,y,width,height,level,r,g,b)
+        local t=flag:CreateTexture(nil,"BORDER")
+        t:SetDrawLayer("BORDER",level)
+        t:SetPoint("TOPLEFT",flag,"TOPLEFT",x,-y)
+        t:SetSize(width,height)
+        t:SetColorTexture(r,g,b,1)
+    end
+    -- Opaque cloth and an anvil remain visible even if the client returns
+    -- transparent pixels or the micro menu is replaced by another addon.
+    block(6,7,11,2,1,1,.84,.38)
+    block(8,9,7,2,1,.93,.65,.22)
+    block(10,11,3,3,1,.93,.65,.22)
+    block(7,14,9,2,1,1,.79,.32)
     local function cloth(x,y,width,height)
+        block(x,y,width,height,0,.35,.10,.59)
+        if not uv or #uv~=8 then return end
         local t=flag:CreateTexture(nil,"ARTWORK")
         t:SetPoint("TOPLEFT",flag,"TOPLEFT",x,-y)
         t:SetSize(width,height)
-        t:SetTexture("Interface\\Buttons\\UI-MicroButton-GuildCommunities-Up")
-        t:SetTexCoord((8+x*16/22)/32,(8+(x+width)*16/22)/32,
-            (31+y*25/27)/64,(31+(y+height)*25/27)/64)
+        t:SetTexture(texture)
+        local ul,ut=point(x,y)
+        local ll,lb=point(x,y+height)
+        local ur,rt=point(x+width,y)
+        local lr,rb=point(x+width,y+height)
+        t:SetTexCoord(ul,ut,ll,lb,ur,rt,lr,rb)
     end
     cloth(0,0,22,21)
     for i=0,5 do

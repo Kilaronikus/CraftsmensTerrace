@@ -617,9 +617,13 @@ officer=false; leader=false; inGuild=true
 function IsInGuild() return inGuild end
 function GetGuildInfo() return "A" end
 C_GuildInfo={IsGuildOfficer=function() return officer end,IsGuildLeader=function() return leader end}
-C_Texture={GetAtlasInfo=function() return {} end}
+GuildMicroButton={GetNormalTexture=function() return {
+    GetTexture=function() return 765432 end,
+    GetTexCoord=function() return .2,.3,.2,.7,.6,.3,.6,.7 end
+} end}
 """+ui.replace("cmd('')", """
-function api:SetAtlas(atlas) self.atlas=atlas end
+function api:SetTexCoord(...) self.uv={...} end
+function api:SetSize(w,h) self.w,self.h=w,h end
 function api:SetColorTexture(r,g,b,a) self.color={r,g,b,a} end
 cmd('')
 """)+"""
@@ -650,24 +654,35 @@ create(12,true); create(3,false); create(6,true)
 assert(#data.orders==2 and slots[1].order.guild and slots[1].order.qty==18 and slots[2].order.qty==3)
 local function flagged(i) return slots[i].flag and slots[i].flag.visible end
 assert(flagged(1) and not flagged(2) and slots[1].edge.color[2]==.73)
-local art,glows,up,down=0,0,false,false
+local art,glows,up,down,spread=0,0,false,false,0
 for _,t in ipairs(elements) do
     if t.parent==slots[1].flag then
         if t.layer=="BACKGROUND" then
             assert(t.blend=="ADD" and t.color[1]>t.color[2] and t.color[4]<.25)
             glows=glows+1
+            spread=math.max(spread,t.h)
             up=up or (t.angle>0 and t.angle<1)
             down=down or t.angle<0
-        else
-            assert(t.texture:find("UI-MicroButton-GuildCommunities-Up",1,true) and not t.tint)
+        elseif t.layer=="ARTWORK" then
+            assert(t.texture==765432 and #t.uv==8 and not t.tint)
+            assert(t.uv[1]>=.2 and t.uv[7]<=.6 and t.uv[2]>=.3 and t.uv[8]<=.7)
             art=art+1
         end
     end
 end
-assert(art>1 and glows>0 and up and down)
+assert(art>1 and glows>0 and up and down and spread>=15)
+GuildMicroButton=nil
 local function act(i,key) slots[i]:OnMouseUp("LeftButton"); buttons[key]:OnClick() end
 act(1,"Take Order"); act(1,"Take Order")
 assert(not flagged(1) and flagged(7) and not flagged(8))
+local purple,gold=0,0
+for _,t in ipairs(elements) do
+    if t.parent==slots[7].flag and t.layer=="BORDER" then
+        assert(t.color[4]==1)
+        if t.color[3]>t.color[1] then purple=purple+1 else gold=gold+1 end
+    end
+end
+assert(purple>1 and gold>0)
 act(7,"Mark as Ready"); act(7,"Mark as Ready")
 assert(not flagged(7) and flagged(13) and not flagged(14))
 act(13,"Duplicate"); assert(not check.checked); buttons.Close:OnClick()

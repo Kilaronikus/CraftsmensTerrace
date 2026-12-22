@@ -34,6 +34,10 @@ examples. Click a suggestion or press Enter for the first match. Tab keeps
 your text. You can also drop a bag item onto the order name field.
 Drag local cards to a highlighted adjacent column. Confirm receipt to finish.
 My Orders filters by customer or crafter. It hides all sample cards.
+Guild Order is visible to officers and guild leaders in New Order and Edit.
+Gold borders and purple flags mark guild cards at the top of each column.
+Guild and personal cards stay separate. Duplicates start as personal orders.
+Check /cterrace debug for the detected guild role. All orders are still local.
 White time always starts at publication. Gold shows the current stage.
 Release clears the current attempt. Taking again starts a fresh work timer.
 Back to Work retains the acceptance time, including time spent in Ready.

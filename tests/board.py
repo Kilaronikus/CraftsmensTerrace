@@ -573,6 +573,58 @@ assert(slots[2].order.qty==50 and #CraftsmensTerraceDB.localBoards.me.orders==0)
 """)
 print("Multi-customer sample groups passed")
 
+officers=run("return 0","return true",True,False)
+officers.execute("""
+officer=false; leader=false; inGuild=true
+function IsInGuild() return inGuild end
+function GetGuildInfo() return "A" end
+C_GuildInfo={IsGuildOfficer=function() return officer end,IsGuildLeader=function() return leader end}
+C_Texture={GetAtlasInfo=function() return {} end}
+"""+ui.replace("cmd('')", """
+function api:SetAtlas(atlas) self.atlas=atlas end
+function api:SetVertexColor(r,g,b) self.tint={r,g,b} end
+function api:SetColorTexture(r,g,b) self.color={r,g,b} end
+cmd('')
+""")+"""
+local data=CraftsmensTerraceDB.localBoards.me
+local check=CraftsmensTerraceGuildOrder
+local fields={}
+for _,e in ipairs(elements) do
+    if e.kind=="EditBox" and (e.OnReceiveDrag or not e.OnEnterPressed) then table.insert(fields,e) end
+end
+local function start(n)
+    buttons["+ New Order"]:OnClick()
+    fields[1]:SetText("Healing Potion"); fields[2]:SetText(tostring(n))
+end
+start(20); assert(not check.visible)
+check:SetChecked(true); buttons["Create Order"]:OnClick(); assert(#data.orders==0)
+buttons.Close:OnClick()
+officer=true
+start(12); assert(check.visible and not check.checked)
+check:SetChecked(true); officer=false; stamp=stamp+1; board:OnUpdate()
+assert(not check.visible); buttons["Create Order"]:OnClick(); assert(#data.orders==0)
+buttons.Close:OnClick()
+officer=true
+local function create(n,guild)
+    start(n); assert(not check.checked)
+    check:SetChecked(guild); check:OnClick(); buttons["Create Order"]:OnClick()
+end
+create(12,true); create(3,false); create(6,true)
+assert(#data.orders==2 and slots[1].order.guild and slots[1].order.qty==18 and slots[2].order.qty==3)
+assert(slots[1].flag.visible and not slots[2].flag.visible and slots[1].edge.color[2]==.73)
+assert(slots[1].flag.atlas=="UI-HUD-MicroMenu-GuildCommunities-Up" and slots[1].flag.tint[3]==1)
+local function act(i,key) slots[i]:OnMouseUp("LeftButton"); buttons[key]:OnClick() end
+act(1,"Take Order"); act(1,"Take Order")
+assert(slots[7].flag.visible and not slots[8].flag.visible)
+act(7,"Mark as Ready"); act(7,"Mark as Ready")
+assert(slots[13].flag.visible and not slots[14].flag.visible)
+act(13,"Duplicate"); assert(not check.checked); buttons.Close:OnClick()
+officer=false; leader=true; start(1); assert(check.visible); buttons.Close:OnClick()
+inGuild=false; start(1); assert(not check.visible); buttons.Close:OnClick()
+inGuild=true; leader=false; C_GuildInfo={}; start(1); assert(not check.visible)
+""")
+print("Guild permissions, demotion, isolated merge, gold priority and flag across columns passed")
+
 # Existing 0.2.2c records arrive newest first. Rebuild after /reload without
 # serializing the temporary card. Different terms and identities stay separate.
 def work_board(records, grouped=False, serial=3):
@@ -593,6 +645,11 @@ def work_board(records, grouped=False, serial=3):
 oldest = dict(id="L0004-P2", root="L0004", stage=2, qty=20, kind=1, item="Healing Potion",
               customer="Sarinn", crafter="Sarinn", posted=99000, accepted=99937)
 latest = dict(oldest, id="L0004-P3", qty=15, accepted=99956)
+priority=work_board([latest,dict(oldest,guild=True),dict(oldest,guild=True,customer="Uther",root="L0005",id="L0005")],True)
+priority.execute("""
+assert(slots[7].order.members and slots[7].flag.visible and slots[7].order.qty==40)
+assert(slots[8].order.qty==15 and not slots[8].flag.visible)
+""")
 legacy_notes=work_board([dict(latest,note="COD"),dict(oldest,note="COD")])
 legacy_notes.execute("""
 local data=CraftsmensTerraceDB.localBoards.me

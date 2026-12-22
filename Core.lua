@@ -73,8 +73,23 @@ local function networkStatus()
     if incoming()>0 then return "Incoming only" end
     return started and "No replies" or "Idle"
 end
+local function officerAccess()
+    if not IsInGuild() then return false,"No guild" end
+    local api=C_GuildInfo or {}
+    local leader=api.IsGuildLeader or IsGuildLeader
+    if leader then
+        local ok,result=pcall(leader)
+        if ok and result then return true,"Guild leader" end
+    end
+    local check=api.IsGuildOfficer or IsGuildOfficer
+    if not check then return false,"Officer API unavailable" end
+    local ok,result=pcall(check)
+    if not ok or type(result)~="boolean" then return false,"Officer status unknown" end
+    return result,result and "Officer" or "Member"
+end
 local function report()
     local v,b,d,i = GetBuildInfo()
+    local _,role=officerAccess()
     local rows = {L.title.." "..version, v.." / "..b.." / "..d.." / TOC "..i,
         "Locale = "..GetLocale().."   Guild = "..tostring(IsInGuild()),
         "Prefix registered = "..tostring(registered).."   Prefix = "..prefix,
@@ -84,6 +99,7 @@ local function report()
         "C_TradeSkillUI = "..type(C_TradeSkillUI).."   C_GuildInfo = "..type(C_GuildInfo),
         "Send attempts = "..sent.."   Received = "..received.."   Peers = "..replies,
         "Guild probe = "..networkStatus().."   Self echoes = "..echoes.."   Protocol = 1",
+        "Guild orders = "..role,
         "SavedVariables = "..storage.."   Loads = "..db.loads,
         "Local test = "..tostring(db.test or "none").."   Persistence = "..persistence, last}
     db.report = table.concat(rows,"\n")
@@ -490,6 +506,7 @@ local function movePart(store,o,forward,amount,stamp)
         if row==o then position=i end
         if not forward and o.stage==2 and row.stage==1 and row.root==o.root
             and row.item==o.item and row.itemID==o.itemID
+            and (not row.guild)==(not o.guild) and row.guildName==o.guildName
             and row.partial==o.partial and row.qty+amount<=9999 then
             remaining=row
         end
@@ -526,7 +543,7 @@ local function sameWork(a,b)
     return a.root==b.root and a.stage==b.stage and a.customer==b.customer
         and a.crafter==b.crafter and itemKey(a)==itemKey(b)
         and (a.partial~=false)==(b.partial~=false)
-        and (not a.guild)==(not b.guild) and (not a.sample)==(not b.sample)
+        and (not a.guild)==(not b.guild) and a.guildName==b.guildName and (not a.sample)==(not b.sample)
 end
 local function oldestFirst(a,b)
     local ta,tb=a.ready or a.accepted or a.posted,b.ready or b.accepted or b.posted
@@ -677,7 +694,8 @@ end
 local function mergeTarget(orders,draft)
     local key,best=itemKey(draft)
     for _,o in ipairs(orders) do
-        if o.stage==1 and not o.sample and not o.guild and o.customer==draft.customer
+        if o.stage==1 and not o.sample and o.customer==draft.customer
+            and (not o.guild)==(not draft.guild) and o.guildName==draft.guildName
             and itemKey(o)==key
             and (o.partial~=false)==draft.partial and o.qty+draft.qty<=9999
             and (not best or o.posted<best.posted or (o.posted==best.posted and o.root<best.root)) then
@@ -786,9 +804,16 @@ local function orderDialog(w,data,refresh,examples,request)
     merge:SetPoint("TOPLEFT",249,-234)
     merge:SetSize(25,25)
     textAt(merge,"GameFontNormal",28,6,190):SetText("Merge with existing order")
+    local priority=CreateFrame("CheckButton","CraftsmensTerraceGuildOrder",f,"UICheckButtonTemplate")
+    priority:SetPoint("TOPLEFT",345,-13)
+    priority:SetSize(25,25)
+    textAt(priority,"GameFontNormal",27,6,98):SetText("Guild Order")
+    priority:Hide()
     local function draftFor(item,amount)
         local match=lookup(item)
+        local marked=priority:GetChecked() and true or nil
         return {item=item,qty=amount,note=note:GetText(),customer=UnitName("player"),
+            guild=marked,guildName=marked and GetGuildInfo and GetGuildInfo("player") or nil,
             partial=not not partial:GetChecked(),itemID=match and match.id,
             icon=match and match.icon or "Interface\\Icons\\INV_Misc_Note_01"}
     end
@@ -808,10 +833,12 @@ local function orderDialog(w,data,refresh,examples,request)
     end
     for _,field in ipairs({name,qty,note}) do field:HookScript("OnTextChanged",previewMerge) end
     merge:SetScript("OnClick",previewMerge)
+    priority:SetScript("OnClick",previewMerge)
     partial:SetScript("OnClick",previewMerge)
     local timing={}
     for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),239,153,"CENTER") end
     local function updateTiming(stamp)
+        if editing and officerAccess() then priority:Show() else priority:Hide() end
         if current and not editing then showComment(stamp) end
         if current then
             local o=current
@@ -838,10 +865,12 @@ local function orderDialog(w,data,refresh,examples,request)
         warning:SetText("")
         local creating = not o or mode=="copy"
         if creating then current=nil end
+        priority:SetChecked(not creating and o.guild or false)
         if creating then merge:Show() merge:SetChecked(true) else merge:Hide() end
         if not editing and not o.sample then duplicate:Show() else duplicate:Hide() end
         updateTiming(now())
-        heading:SetText(creating and "New Order" or ((o.sample and "Sample " or "").."#"..o.id.."   "..B.columns[o.stage]))
+        heading:SetText(creating and "New Order" or (editing and "Edit Order" or
+            ((o.guild and "Guild " or (o.sample and "Sample " or "")).."#"..o.id.."   "..B.columns[o.stage])))
         if creating then info:SetText("Requested by "..UnitName("player")) end
         name:SetText(o and o.item or "")
         note:SetText(selected and selected.text or "")
@@ -890,7 +919,7 @@ local function orderDialog(w,data,refresh,examples,request)
             secondary:SetText(B.secondary[o.stage])
             if o.sample and o.stage==1 then secondary:Hide() else secondary:Show() end
             if o.stage==3 then warning:SetText("Confirming receipt archives the selected quantity.") end
-            if not o.sample and o.stage==1 then edit:Show() else edit:Hide() end
+            if not o.sample and o.stage==1 and (not o.guild or officerAccess()) then edit:Show() else edit:Hide() end
         end
     end
     local function apply(first)
@@ -907,6 +936,14 @@ local function orderDialog(w,data,refresh,examples,request)
                 return
             end
             local draft=draftFor(item,amount)
+            if (draft.guild or (o and o.guild)) and not officerAccess() then
+                warning:SetText("Guild orders require officer access.")
+                return
+            end
+            if o and o.guildName and (not GetGuildInfo or GetGuildInfo("player")~=o.guildName) then
+                warning:SetText("This order belongs to another guild.")
+                return
+            end
             local target=not o and merge:GetChecked() and mergeTarget(data.orders,draft)
             if target then
                 local stamp=now()
@@ -923,10 +960,10 @@ local function orderDialog(w,data,refresh,examples,request)
                 local id=string.format("L%04d",data.serial)
                 o={id=id,root=id,customer=UnitName("player"),posted=now(),stage=1}
                 table.insert(data.orders,1,o)
-            elseif o.item:lower()~=item:lower() then
+            elseif o.item:lower()~=item:lower() or (not o.guild)~=(not draft.guild) then
                 for _,part in ipairs(data.orders) do
                     if part~=o and part.root==o.root then
-                        warning:SetText("Split order: use Duplicate to change the item.")
+                        warning:SetText("Split order: use Duplicate to change the item or guild flag.")
                         return
                     end
                 end
@@ -943,6 +980,7 @@ local function orderDialog(w,data,refresh,examples,request)
                 addComment(data,o.root,draft.note,amount,current and now() or o.posted)
             end
             o.item,o.qty=item,amount
+            o.guild,o.guildName=draft.guild,draft.guildName
             o.partial,o.itemID,o.icon=draft.partial,draft.itemID,draft.icon
         else
             if not first and o.stage==1 and not confirming then
@@ -1024,10 +1062,11 @@ end
 local function groupRows(col,changed)
     local byKey,ordered={},{}
     for _,o in ipairs(col.items) do
-        local key=(o.sample and "demo:" or "local:")..itemKey(o)
+        local scope=o.guild and ("guild:"..(o.guildName or "")..":") or "personal:"
+        local key=(o.sample and "demo:" or "local:")..scope..itemKey(o)
         local g=byKey[key]
         if not g then
-            g={key=key,item=o.item,icon=orderIcon(o),qty=0,members={},customers={},count=0,sample=o.sample}
+            g={key=key,item=o.item,icon=orderIcon(o),qty=0,members={},customers={},count=0,sample=o.sample,guild=o.guild}
             byKey[key]=g
             table.insert(ordered,g)
         end
@@ -1049,6 +1088,26 @@ local function groupRows(col,changed)
             for _,o in ipairs(g.members) do table.insert(col.items,o) end
         end
     end
+end
+local function guildFlag(card)
+    local flag=card:CreateTexture(nil,"OVERLAY")
+    flag:SetDrawLayer("OVERLAY",3)
+    flag:SetSize(16,20)
+    flag:SetPoint("TOPLEFT",5,-5)
+    local atlas="UI-HUD-MicroMenu-GuildCommunities-Up"
+    if flag.SetAtlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
+        flag:SetAtlas(atlas)
+    else
+        local normal=GuildMicroButton and GuildMicroButton:GetNormalTexture()
+        if normal and normal:GetTexture() then
+            flag:SetTexture(normal:GetTexture())
+            flag:SetTexCoord(normal:GetTexCoord())
+        else
+            flag:SetTexture("Interface\\Icons\\INV_BannerPVP_02")
+        end
+    end
+    if flag.SetVertexColor then flag:SetVertexColor(.85,.48,1) end
+    return flag
 end
 local function createBoard()
     local data = localOrders()
@@ -1125,6 +1184,7 @@ local function createBoard()
         local o = card.order
         if not o then return end
         GameTooltip:SetText(o.item.."  ×"..o.qty)
+        if o.guild then GameTooltip:AddLine("Guild Order",.85,.55,1) end
         if o.members then
             GameTooltip:AddLine("Click to "..(o.expanded and "collapse" or "expand").." this group.")
             for i=1,math.min(8,#o.members) do
@@ -1204,10 +1264,17 @@ local function createBoard()
         for j,c in ipairs(col.slots) do
             local o = col.items[col.offset+j]
             c.order = o
+            if o and o.guild then
+                c.flag:Show()
+                c.edge:SetColorTexture(1,.73,.18,1)
+            else
+                c.flag:Hide()
+                if o and o.members then c.edge:SetColorTexture(.47,.56,.63,1)
+                else c.edge:SetColorTexture(.39,.34,.26,1) end
+            end
             if commentsFor(data,o) then c.scroll:Show() c.name:SetWidth(169)
             else c.scroll:Hide() c.name:SetWidth(190) end
             if o and o.members then
-                c.edge:SetColorTexture(.47,.56,.63,1)
                 c.icon:SetTexture(orderIcon(o))
                 c.name:SetText((o.expanded and "[-] " or "[+] ")..(o.sample and "[Demo] " or "")..o.item)
                 c.qty:SetText("")
@@ -1217,8 +1284,6 @@ local function createBoard()
                 c.phase:SetText("Total: "..o.qty)
                 c:Show()
             elseif o then
-                if o.guild then c.edge:SetColorTexture(1,.73,.18,1)
-                else c.edge:SetColorTexture(.39,.34,.26,1) end
                 c.icon:SetTexture(orderIcon(o))
                 c.name:SetText((o.sample and "|cffaaaaaa[Demo]|r " or "")..o.item)
                 c.qty:SetText(tostring(o.qty))
@@ -1306,6 +1371,7 @@ local function createBoard()
             strip(c,52,2,201,18,.17,.13,.085,"ARTWORK")
             strip(c,52,20,201,1,.31,.23,.13,"ARTWORK")
             c.icon = inventorySlot(c,9,12,36)
+            c.flag = guildFlag(c)
             c.glow = fill(c,1,.84,.37,.14,2,"ARTWORK")
             c.glow:SetDrawLayer("ARTWORK",2)
             c.glow:Hide()
@@ -1361,11 +1427,13 @@ local function createBoard()
     refresh=function(changed)
         totals={}
         for _,col in ipairs(columns) do col.items={} end
+        local personal={}
+        for _,col in ipairs(columns) do personal[col]={} end
         local function include(o)
             summarize(totals,o)
             local col=columns[o.stage]
             if col and (not data.mine or o.customer==UnitName("player") or o.crafter==UnitName("player")) then
-                table.insert(col.items,o)
+                table.insert(o.guild and col.items or personal[col],o)
             end
         end
         for _,o in ipairs(data.orders) do include(o) end
@@ -1373,6 +1441,7 @@ local function createBoard()
             for _,o in ipairs(rows) do include(o) end
         end
         for _,col in ipairs(columns) do
+            for _,o in ipairs(personal[col]) do table.insert(col.items,o) end
             if col.index==2 or col.index==3 then changed=workCards(col,changed) end
             col.orderCount=#col.items
             if data.grouped then groupRows(col,changed) end

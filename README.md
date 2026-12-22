@@ -42,6 +42,15 @@ build, saved data and guild connectivity.
 Right-click the anvil for diagnostics. Drag it around the minimap to save a
 new position. Use `/cterrace minimap reset` to return it to seven o'clock.
 
+## Guild orders
+
+Officers and guild leaders can check **Guild Order** in New Order or Edit.
+The checkbox stays hidden if the client cannot verify access. Check
+`/cterrace debug` for the detected role. Guild cards have a gold border and
+a purple flag and appear first in each column. They stay separate from
+personal orders even with **Group by Item** enabled. Duplicates start personal.
+This is a local preview. Guild orders are not yet sent to other players.
+
 ## Guild discovery
 
 Four seconds after login or joining a guild, the addon sends one probe on

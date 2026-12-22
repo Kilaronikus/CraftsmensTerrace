@@ -166,7 +166,7 @@ function CreateFrame(kind,key,parent)
  table.insert(elements,f)
  return f
 end
-for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetWidth SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
+for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetWidth SetHeight SetJustifyV SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
 function api:HookScript(key,fn) local prior=self[key]; self[key]=function(...) if prior then prior(...) end; fn(...) end end
 function api:SetChecked(v) self.checked=v end
 function api:GetChecked() return self.checked end
@@ -248,7 +248,7 @@ buttons["Diagnostics"]:OnClick(); assert(not board.visible)
 """)
 w.execute("""
 fields={}
-for _,f in ipairs(elements) do if f.kind=='EditBox' then if f.OnEnterPressed and not f.OnReceiveDrag then amount=f else table.insert(fields,f) end end; if f.kind=='Slider' then slider=f end end
+for _,f in ipairs(elements) do if f.kind=='EditBox' then if f.OnEnterPressed and not f.OnReceiveDrag then amount=f else table.insert(fields,f) end end; if f.kind=='Slider' then if slider then orderSlider=f else slider=f end end end
 function click(key) local b=buttons[key]; assert(b and b.visible and b.text==key,key); b:OnClick() end
 function action(i,key) slots[i]:OnMouseUp("RightButton"); click(key); if amount.parent.parent.visible then click("Accept") end end
 click("+ New Order")
@@ -258,9 +258,21 @@ fields[1]:SetText(" Healing Potion ")
 for _,q in ipairs({"0","-10","1.2","1e3","10000"}) do
  fields[2]:SetText(q); click("Create Order"); assert(#data.orders==0)
 end
-fields[2]:SetText("20"); fields[3]:SetText("Test"); click("Supply"); click("Create Order")
-local o=slots[1].order; assert(o.item=="Healing Potion" and o.kind==2 and o.qty==20)
-action(1,"Edit"); fields[2]:SetText("30"); click("Save"); assert(o.qty==30)
+assert(not buttons.Supply and not buttons.Craft and not buttons.Service)
+orderSlider:SetValue(500); assert(fields[2].text=="25")
+click("+"); assert(fields[2].text=="26")
+click("-"); assert(fields[2].text=="25")
+orderSlider:SetValue(10000); click("+"); assert(fields[2].text=="9999")
+fields[2]:SetText("20"); fields[3]:SetText("Test"); click("Create Order")
+local o=slots[1].order; assert(o.item=="Healing Potion" and o.kind==nil and o.qty==20)
+action(1,"Edit"); fields[2]:SetText("29"); fields[2]:OnTextChanged(true)
+assert(math.abs(orderSlider.val-math.sqrt(29)*100)<1)
+click("+"); click("Save"); assert(o.qty==30)
+slots[1]:OnMouseUp("LeftButton")
+click("+"); assert(fields[2].text=="30")
+fields[2]:SetText("31"); click("Take Order"); assert(o.stage==1 and o.qty==30)
+orderSlider:SetValue(1); click("-"); assert(fields[2].text=="1")
+click("Close")
 action(1,"Take Order"); assert(slots[7].order==o and o.crafter=="Arthur")
 action(7,"Release Order"); assert(o.stage==1 and not o.crafter)
 action(1,"Take Order"); action(7,"Mark as Ready"); action(13,"Back to Work")
@@ -317,7 +329,7 @@ stamp=stamp+2; board:OnUpdate(0.1)
 local found=false
 for _,e in ipairs(elements) do if e.text and e.text:find("Total "..slots[13].clock.text,1,true) then found=true end end
 assert(found)
-click("Confirm Receipt"); click("Accept")
+click("Confirm Receipt")
 assert(demo.stage==5 and demo.finished-demo.ready==6 and demo.ready-demo.accepted==6 and #CraftsmensTerraceDB.localBoards.me.orders==3)
 mine.GetChecked=function() return true end; mine:OnClick()
 assert(not slots[1].visible and not slots[13].visible)
@@ -341,16 +353,19 @@ w.execute("""
 function part(idx,command,n)
  slots[idx]:OnMouseDown()
  slots[idx]:OnMouseUp("RightButton")
- click(command)
- assert(amount.parent.parent.visible)
- amount:SetText(tostring(n)); amount:OnTextChanged(true); click("Accept")
+ assert(not amount.parent.parent.visible)
+ orderSlider:SetValue(n); assert(fields[2].text==tostring(n)); click(command)
 end
 click("+ New Order"); fields[1]:SetText("Iron Bar"); fields[2]:SetText("500"); click("Create Order")
 local root=slots[1].order
 target=slots[7].parent; slots[1]:OnMouseDown(); slots[1]:OnDragStart(); slots[1]:OnDragStop()
 assert(amount.text=="500")
 slider:SetValue(210); assert(amount.text=="210")
-click("-"); assert(amount.text=="209"); click("+"); click("Max"); assert(amount.text=="500")
+for _,b in ipairs(elements) do
+ if b.parent==amount.parent and b.text=="-" then b:OnClick(); assert(amount.text=="209") end
+ if b.parent==amount.parent and b.text=="+" then b:OnClick(); assert(amount.text=="210") end
+end
+click("Max"); assert(amount.text=="500")
 for _,bad in ipairs({"0","-1","12.2","501","1e1",""}) do
  amount:SetText(bad); click("Accept"); assert(root.qty==500 and amount.parent.parent.visible)
 end
@@ -387,8 +402,9 @@ z.execute(ui.replace('stamp=100000','stamp=100500'))
 z.execute("""
 assert(slots[1].order.qty==320 and slots[13].order.qty==25 and slots[7].order.qty==90)
 local previous=CraftsmensTerraceDB.localBoards.me.partSerial
-slots[1]:OnMouseUp('LeftButton'); buttons["Take Order"]:OnClick()
-for _,e in ipairs(elements) do if e.kind=="EditBox" and e.OnEnterPressed and not e.OnReceiveDrag then e:SetText("10"); e:OnEnterPressed() end end
+slots[1]:OnMouseUp('LeftButton')
+for _,e in ipairs(elements) do if e.kind=="Slider" then lastSlider=e end end
+lastSlider:SetValue(10); buttons["Take Order"]:OnClick()
 assert(slots[1].order.qty==310 and slots[7].order.qty==140 and CraftsmensTerraceDB.localBoards.me.partSerial==previous+1)
 """)
 print("Split, return, rework, partial archive, validation, opt-out and reload passed")
@@ -405,6 +421,7 @@ function create(n,msg,stack)
 end
 create(20)
 local base=slots[1].order
+base.kind=3 -- legacy service orders must still merge
 local len=#data.orders
 stamp=stamp+20; create(10)
 assert(base.qty==30 and slots[1].order==base and #data.orders==len and base.posted==stamp-20)
@@ -473,13 +490,10 @@ def work_board(records, grouped=False, serial=3):
     vm.execute("""
     function move(slot,label,n)
         slots[slot]:OnMouseUp("LeftButton")
+        local slider
+        for _,e in ipairs(elements) do if e.kind=="Slider" then slider=e end end
+        slider:SetValue(n)
         buttons[label]:OnClick()
-        for _,e in ipairs(elements) do
-            if e.kind=="EditBox" and e.OnEnterPressed and not e.OnReceiveDrag then
-                e:SetText(tostring(n))
-                e:OnEnterPressed()
-            end
-        end
     end
     """)
     return vm
@@ -488,11 +502,11 @@ oldest = dict(id="L0004-P2", root="L0004", stage=2, qty=20, kind=1, item="Healin
               customer="Sarinn", crafter="Sarinn", posted=99000, accepted=99937)
 latest = dict(oldest, id="L0004-P3", qty=15, accepted=99956)
 for change in (dict(crafter="Jaina"), dict(root="L0005"), dict(customer="Uther"),
-               dict(note="COD"), dict(kind=2), dict(item="Mana Potion"), dict(partial=False)):
+               dict(note="COD"), dict(item="Mana Potion"), dict(partial=False)):
     case = work_board([dict(latest, **change), oldest])
     case.execute("assert(slots[7].order.qty==15 and slots[8].order.qty==20)")
 
-fifo = work_board([latest, oldest], True)
+fifo = work_board([dict(latest,kind=2), oldest], True)
 fifo.execute("""
 assert(slots[7].qty.text=="35" and not slots[8].visible)
 assert(slots[7].phase.text=="00:01:03")

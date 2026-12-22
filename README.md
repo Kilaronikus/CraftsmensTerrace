@@ -19,6 +19,11 @@ Restart the client for a new installation.
 3. Drag a card from **Open** to **In Progress**, choose a quantity and accept.
 4. Move finished items to **Ready**. Select **Confirm Receipt** to archive them.
 
+Use the slider, +/- buttons or keyboard to choose a quantity. Inside a card,
+the selected amount applies directly to the next action. **Cancel Order**
+always cancels the full open balance after a second click. Enter enchantments
+by name and use the comment to arrange materials and a meeting.
+
 **Merge with existing order** adds quantity to a matching Open card and
 preserves its timer. In Progress and Ready each show one card for compatible
 parts of the same order assigned to the same crafter. Partial actions use the

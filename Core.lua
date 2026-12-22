@@ -204,7 +204,7 @@ local B = {
     columns = {"Open", "In Progress", "Ready"},
     preview = "Local orders  |  Guild: ",
     hint = "Click a card for details and actions. Orders stay on this character.",
-    new = "+ New Order", kinds = {"Craft","Supply","Service"},
+    new = "+ New Order",
     actions = {"Take Order","Mark as Ready","Confirm Receipt"},
     secondary = {"Cancel Order","Release Order","Back to Work"},
     empty = "No orders", guild = "Guild", hide = "Hide Samples", display = "Show Samples",
@@ -227,7 +227,7 @@ local function samples(epoch)
     local function add(stage,id,item,icon,qty,customer,age,crafter,finished,guild)
         local span=finished or age
         local posted=epoch-age
-        rows[#rows+1] = {stage=stage, id=id, root=id:match("^%d+"), item=item, sample=true, kind=1,
+        rows[#rows+1] = {stage=stage, id=id, root=id:match("^%d+"), item=item, sample=true,
             accepted=stage>=2 and posted+math.floor(span/3) or nil,
             ready=stage>=3 and posted+math.floor(2*span/3) or nil,
             icon="Interface\\Icons\\"..icon, qty=qty, customer=customer, crafter=crafter,
@@ -454,7 +454,7 @@ local function movePart(store,o,forward,amount,stamp)
     for i,row in ipairs(list) do
         if row==o then position=i end
         if not forward and o.stage==2 and row.stage==1 and row.root==o.root
-            and row.item==o.item and row.itemID==o.itemID and row.kind==o.kind
+            and row.item==o.item and row.itemID==o.itemID
             and row.note==o.note and row.partial==o.partial and row.qty+amount<=9999 then
             remaining=row
         end
@@ -489,7 +489,7 @@ end
 -- Work cards are disposable views. Only their constituent records enter SavedVariables.
 local function sameWork(a,b)
     return a.root==b.root and a.stage==b.stage and a.customer==b.customer
-        and a.crafter==b.crafter and a.kind==b.kind and itemKey(a)==itemKey(b)
+        and a.crafter==b.crafter and itemKey(a)==itemKey(b)
         and (a.note or "")==(b.note or "") and (a.partial~=false)==(b.partial~=false)
         and (not a.guild)==(not b.guild) and (not a.sample)==(not b.sample)
 end
@@ -525,6 +525,36 @@ local function moveQuantity(store,order,forward,amount)
     return moved
 end
 
+local function merchantFrame(mask,width,height)
+    local f=CreateFrame("Frame",nil,mask,BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(width,height)
+    f:SetPoint("CENTER")
+    fill(f,.087,.062,.041,1,6)
+    if f.SetBackdrop then
+        f:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",
+            edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=26,
+            tile=true,tileSize=32,insets={left=6,right=6,top=6,bottom=6}})
+        f:SetBackdropBorderColor(1,.82,.53,1)
+    end
+    strip(f,14,12,width-28,27,.19,.126,.067,"ARTWORK")
+    strip(f,14,39,width-28,1,.56,.39,.15,"ARTWORK")
+    strip(f,14,height-54,width-28,1,.49,.34,.14,"ARTWORK")
+    return f
+end
+
+local function quantitySlider(f,x,y,width)
+    local slider=CreateFrame("Slider",nil,f)
+    slider:SetSize(width,20)
+    slider:SetPoint("TOPLEFT",x,-y)
+    slider:SetOrientation("HORIZONTAL")
+    slider:SetValueStep(1)
+    if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+    strip(slider,0,8,width,4,.49,.34,.14)
+    slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+    slider:GetThumbTexture():SetSize(26,26)
+    return slider
+end
+
 local function quantityDialog(w,data,examples,refresh)
     local demo={orders=examples}
     local mask=CreateFrame("Frame",nil,w)
@@ -533,11 +563,7 @@ local function quantityDialog(w,data,examples,refresh)
     mask:EnableMouse(true)
     mask:EnableMouseWheel(true)
     fill(mask,0,0,0,.64,7)
-    local f=CreateFrame("Frame",nil,mask)
-    f:SetPoint("CENTER")
-    f:SetSize(366,254)
-    fill(f,.63,.47,.24,1)
-    fill(f,.085,.062,.044,1,2,"BORDER")
+    local f=merchantFrame(mask,366,254)
     local heading=textAt(f,"GameFontNormalLarge",10,15,346,"CENTER")
     local icon=inventorySlot(f,24,50,36)
     local item=textAt(f,"GameFontNormal",74,50,270)
@@ -549,15 +575,7 @@ local function quantityDialog(w,data,examples,refresh)
     input:SetAutoFocus(false)
     input:SetMaxLetters(8)
     input:SetJustifyH("CENTER")
-    local slider=CreateFrame("Slider",nil,f)
-    slider:SetSize(270,20)
-    slider:SetPoint("TOP",0,-146)
-    slider:SetOrientation("HORIZONTAL")
-    slider:SetValueStep(1)
-    if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
-    strip(slider,0,8,270,4,.49,.34,.14)
-    slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
-    slider:GetThumbTexture():SetSize(26,26)
+    local slider=quantitySlider(f,48,146,270)
     local order,forward,stage,limit,busy
     local function read()
         local s=input:GetText()
@@ -602,9 +620,9 @@ local function quantityDialog(w,data,examples,refresh)
     input:SetScript("OnEscapePressed",cancel)
     mask:SetScript("OnHide",function() order=nil input:ClearFocus() end)
     mask:Hide()
-    local function request(o,first)
-        if o.qty==1 or o.partial==false or (o.stage==1 and not first) then
-            refresh(moveQuantity(o.sample and demo or data,o,first,o.qty))
+    local function request(o,first,selected)
+        if selected or o.qty==1 or o.partial==false or (o.stage==1 and not first) then
+            refresh(moveQuantity(o.sample and demo or data,o,first,selected or o.qty))
             return
         end
         order,forward,stage,limit=o,first,o.stage,o.qty
@@ -625,7 +643,7 @@ local function mergeTarget(orders,draft)
     local key,best=itemKey(draft)
     for _,o in ipairs(orders) do
         if o.stage==1 and not o.sample and not o.guild and o.customer==draft.customer
-            and o.kind==draft.kind and itemKey(o)==key and (o.note or "")==draft.note
+            and itemKey(o)==key and (o.note or "")==draft.note
             and (o.partial~=false)==draft.partial and o.qty+draft.qty<=9999
             and (not best or o.posted<best.posted) then
             best=o
@@ -641,48 +659,80 @@ local function orderDialog(w,data,refresh,examples,request)
     mask:EnableMouse(true)
     mask:EnableMouseWheel(true)
     fill(mask,0,0,0,.64,7)
-    local f = CreateFrame("Frame",nil,mask)
-    f:SetSize(454,332)
-    f:SetPoint("CENTER")
-    fill(f,.63,.47,.24,1)
-    fill(f,.085,.062,.044,1,2,"BORDER")
-    local heading = textAt(f,"GameFontNormalLarge",20,16,414,"CENTER")
-    local info = textAt(f,"GameFontHighlightSmall",20,46,414,"CENTER")
-    local warning = textAt(f,"GameFontNormal",16,253,422,"CENTER")
-    local values = {}
-    local function field(label,y,limit)
-        textAt(f,"GameFontNormal",20,y+4,92):SetText(label)
-        local e = CreateFrame("EditBox",nil,f,"InputBoxTemplate")
-        e:SetPoint("TOPLEFT",124,-y)
-        e:SetSize(301,24)
+    local f=merchantFrame(mask,490,346)
+    local heading=textAt(f,"GameFontNormalLarge",24,18,442,"CENTER")
+    strip(f,20,48,450,63,.30,.22,.115,"ARTWORK")
+    strip(f,21,49,448,61,.135,.098,.062,"ARTWORK")
+    local icon=inventorySlot(f,31,58,42)
+    local info=textAt(f,"GameFontHighlightSmall",89,86,367)
+    local warning=textAt(f,"GameFontNormal",16,267,458,"CENTER")
+    local function field(x,y,width,limit)
+        local e=CreateFrame("EditBox",nil,f,"InputBoxTemplate")
+        e:SetPoint("TOPLEFT",x,-y)
+        e:SetSize(width,24)
         e:SetAutoFocus(false)
         e:SetMaxLetters(limit)
         e:SetScript("OnEscapePressed",function() mask:Hide() end)
-        values[e]=textAt(f,"GameFontHighlight",124,y+4,305)
         return e
     end
-    local name = field("Order",82,80)
-    local qty = field("Quantity",122,8)
-    local note = field("Comment",162,120)
+    local name=field(94,55,361,80)
+    local qty=field(346,123,70,8)
+    qty:SetJustifyH("CENTER")
+    local note=field(28,184,431,120)
+    local title=textAt(f,"GameFontNormalLarge",89,59,368)
+    textAt(f,"GameFontNormal",25,165,200):SetText("Comment")
+    local comment=textAt(f,"GameFontHighlight",25,184,438)
+    comment:SetWordWrap(true)
+    comment:SetHeight(44)
+    comment:SetJustifyV("TOP")
+    local quantity=textAt(f,"GameFontNormal",25,128,102)
+    local fixed=textAt(f,"GameFontHighlight",132,128,320)
+    local hint=textAt(name,"GameFontHighlightSmall",3,6,350)
+    hint:SetTextColor(.65,.59,.47)
+    hint:SetText("Item name or enchant • drag an item here")
     local rebuild,lookup,menu=itemSearch(f,name,qty,note,data,examples)
-    local kind, current, editing, confirming
+    local current,editing,confirming
+    local slider=quantitySlider(f,130,125,161)
+    local limit,busy=9999,false
+    local function setAmount(n,typing)
+        if busy then return end
+        busy=true
+        n=math.min(limit,math.max(1,math.floor(n+.5)))
+        if not typing then qty:SetText(tostring(n)) end
+        -- Give small batches more travel on the 1..9999 creation slider.
+        slider:SetValue(editing and math.sqrt(n)*100 or n)
+        busy=false
+    end
+    slider:SetScript("OnValueChanged",function(_,v)
+        setAmount(editing and (v/100)^2 or v)
+    end)
+    qty:SetScript("OnTextChanged",function()
+        local n=tonumber(qty:GetText())
+        if n then setAmount(n,true) end
+    end)
+    local minus=button(f,301,123,34,"-",function() setAmount((tonumber(qty:GetText()) or 1)-1) end)
+    local plus=button(f,426,123,34,"+",function() setAmount((tonumber(qty:GetText()) or 0)+1) end)
     local partial=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    partial:SetPoint("TOPLEFT",17,-226)
+    partial:SetPoint("TOPLEFT",21,-234)
     partial:SetSize(25,25)
     textAt(partial,"GameFontNormal",28,6,186):SetText("Allow partial fulfillment")
     local merge=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    merge:SetPoint("TOPLEFT",230,-226)
+    merge:SetPoint("TOPLEFT",249,-234)
     merge:SetSize(25,25)
     textAt(merge,"GameFontNormal",28,6,190):SetText("Merge with existing order")
     local function draftFor(item,amount)
         local match=lookup(item)
-        return {item=item,qty=amount,kind=kind,note=note:GetText(),customer=UnitName("player"),
+        return {item=item,qty=amount,note=note:GetText(),customer=UnitName("player"),
             partial=not not partial:GetChecked(),itemID=match and match.id,
             icon=match and match.icon or "Interface\\Icons\\INV_Misc_Note_01"}
     end
     local function previewMerge()
-        if current or not editing then return end
+        if not editing then return end
         local item=name:GetText():match("^%s*(.-)%s*$")
+        if name:GetText()=="" then hint:Show() else hint:Hide() end
+        local match=lookup(item)
+        icon:SetTexture(match and match.icon or "Interface\\Icons\\INV_Misc_Note_01")
+        if current then warning:SetText("") return end
         local n=tonumber(qty:GetText())
         local target
         if merge:GetChecked() and item~="" and qty:GetText():match("^%d+$") and n and n>0 then
@@ -694,7 +744,7 @@ local function orderDialog(w,data,refresh,examples,request)
     merge:SetScript("OnClick",previewMerge)
     partial:SetScript("OnClick",previewMerge)
     local timing={}
-    for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",8+146*(i-1),234,145,"CENTER") end
+    for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),239,153,"CENTER") end
     local function updateTiming(stamp)
         if current then
             local o=current
@@ -708,18 +758,6 @@ local function orderDialog(w,data,refresh,examples,request)
             else label:SetText("") end
         end
     end
-    textAt(f,"GameFontNormal",20,206,90):SetText("Type")
-    local types = {}
-    local function selectKind(n)
-        kind=n
-        for i,b in ipairs(types) do
-            b:SetText(i==n and ("[ "..B.kinds[i].." ]") or B.kinds[i])
-        end
-        previewMerge()
-    end
-    for i,title in ipairs(B.kinds) do
-        types[i]=button(f,119+(i-1)*104,202,100,title,function() selectKind(i) end)
-    end
     local primary,secondary,edit,duplicate
     local function open(o,mode)
         current,editing,confirming = o,mode~=nil,false
@@ -732,24 +770,31 @@ local function orderDialog(w,data,refresh,examples,request)
         if not editing and not o.sample then duplicate:Show() else duplicate:Hide() end
         updateTiming(now())
         heading:SetText(creating and "New Order" or ((o.sample and "Sample " or "").."#"..o.id.."   "..B.columns[o.stage]))
-        if creating then info:SetText("Local order for "..UnitName("player")) end
+        if creating then info:SetText("Requested by "..UnitName("player")) end
         name:SetText(o and o.item or "")
-        qty:SetText(o and tostring(o.qty) or "1")
         note:SetText(o and o.note or "")
-        for e,label in pairs(values) do
-            e:SetCursorPosition(0)
-            if editing then
-                label:Hide()
-                e:Show()
-            else
-                e:Hide()
-                label:SetText(e:GetText())
-                label:Show()
-            end
+        name:SetCursorPosition(0)
+        note:SetCursorPosition(0)
+        limit=editing and 9999 or o.qty
+        busy=true
+        slider:SetMinMaxValues(editing and 100 or 1,editing and 10000 or math.max(2,limit))
+        busy=false
+        setAmount(o and o.qty or 1)
+        local adjustable=editing or (limit>1 and o.partial~=false)
+        quantity:SetText(editing and "Quantity" or (adjustable and ("Qty / "..limit) or "Quantity"))
+        for _,control in ipairs({slider,minus,plus,qty}) do
+            if adjustable then control:Show() else control:Hide() end
         end
-        selectKind(o and o.kind or 1)
-        for _,b in ipairs(types) do b:SetEnabled(editing) end
+        if adjustable then fixed:Hide()
+        else
+            fixed:SetText(limit..(limit>1 and "  •  Full order only" or ""))
+            fixed:Show()
+        end
         if editing then
+            name:Show()
+            note:Show()
+            title:Hide()
+            comment:Hide()
             partial:Show()
             partial:SetChecked(not o or o.partial~=false)
             rebuild()
@@ -759,11 +804,19 @@ local function orderDialog(w,data,refresh,examples,request)
             edit:Hide()
             name:SetFocus()
         else
+            hint:Hide()
+            name:Hide()
+            note:Hide()
+            icon:SetTexture(o.icon)
+            title:SetText(o.item)
+            title:Show()
+            comment:SetText(o.note and o.note~="" and o.note or "|cff998877No comment|r")
+            comment:Show()
             partial:Hide()
             primary:SetText(B.actions[o.stage])
             secondary:SetText(B.secondary[o.stage])
             if o.sample and o.stage==1 then secondary:Hide() else secondary:Show() end
-            if o.stage==3 then warning:SetText("Confirming receipt archives this order.") end
+            if o.stage==3 then warning:SetText("Confirming receipt archives the selected quantity.") end
             if not o.sample and o.stage==1 then edit:Show() else edit:Hide() end
         end
     end
@@ -795,35 +848,41 @@ local function orderDialog(w,data,refresh,examples,request)
                 local id=string.format("L%04d",data.serial)
                 o={id=id,root=id,customer=UnitName("player"),posted=now(),stage=1}
                 table.insert(data.orders,1,o)
-            elseif o.item:lower()~=item:lower() or o.kind~=kind then
+            elseif o.item:lower()~=item:lower() then
                 for _,part in ipairs(data.orders) do
                     if part~=o and part.root==o.root then
-                        warning:SetText("Split order: use Duplicate to change the item or type.")
+                        warning:SetText("Split order: use Duplicate to change the item.")
                         return
                     end
                 end
             end
-            o.item,o.qty,o.kind,o.note=item,amount,kind,draft.note
+            o.item,o.qty,o.note=item,amount,draft.note
             o.partial,o.itemID,o.icon=draft.partial,draft.itemID,draft.icon
         else
             if not first and o.stage==1 and not confirming then
                 confirming=true
-                warning:SetText("Click Cancel Order again to confirm.")
+                warning:SetText("Click again to cancel all "..o.qty.." open units.")
+                return
+            end
+            local amount=tonumber(qty:GetText())
+            if not first and o.stage==1 then amount=o.qty
+            elseif not qty:GetText():match("^%d+$") or not amount or amount<1 or amount>limit then
+                warning:SetText("Enter a whole quantity from 1 to "..limit..".")
                 return
             end
             mask:Hide()
-            request(o,first)
+            request(o,first,amount)
             return
         end
         mask:Hide()
         refresh(o)
     end
-    primary=button(f,12,288,135,"",function() apply(true) end)
-    secondary=button(f,149,288,135,"",function() apply(false) end)
-    edit=button(f,286,288,68,"Edit",function() open(current,"edit") end)
-    duplicate=button(f,347,12,96,"Duplicate",function() open(current,"copy") end)
-    button(f,356,288,86,"Close",function() mask:Hide() end)
-    qty:SetScript("OnTabPressed",function() note:SetFocus() end)
+    primary=button(f,17,304,140,"",function() apply(true) end)
+    secondary=button(f,159,304,135,"",function() apply(false) end)
+    edit=button(f,296,304,68,"Edit",function() open(current,"edit") end)
+    duplicate=button(f,369,14,100,"Duplicate",function() open(current,"copy") end)
+    button(f,366,304,107,"Close",function() mask:Hide() end)
+    qty:SetScript("OnTabPressed",function() if editing then note:SetFocus() else qty:ClearFocus() end end)
     note:SetScript("OnTabPressed",function() name:SetFocus() end)
     mask:SetScript("OnHide",function()
         name:ClearFocus()
@@ -991,7 +1050,7 @@ local function createBoard()
             return
         end
         GameTooltip:AddLine("#"..o.id.."  ·  "..B.columns[o.stage],1,1,1)
-        GameTooltip:AddLine(o.sample and "Sample • resets on reload" or B.kinds[o.kind])
+        if o.sample then GameTooltip:AddLine("Sample • resets on reload") end
         if o.note and o.note~="" then GameTooltip:AddLine(o.note,1,.9,.65,true) end
         if o.root~=o.id then GameTooltip:AddLine(B.part.." #"..o.root) end
         GameTooltip:AddDoubleLine(B.customer,o.customer)
@@ -1005,10 +1064,8 @@ local function createBoard()
             if #o.parts>8 then GameTooltip:AddLine("+"..(#o.parts-8).." more") end
         end
         GameTooltip:AddDoubleLine(o.finished and B.duration or B.elapsed,duration((o.finished or stamp)-o.posted))
-        if o.kind then
-            for i=1,o.stage do
-                GameTooltip:AddDoubleLine(B.columns[i],duration(phaseTime(o,i,stamp)))
-            end
+        for i=1,o.stage do
+            GameTooltip:AddDoubleLine(B.columns[i],duration(phaseTime(o,i,stamp)))
         end
         local t=totals[o.root]
         GameTooltip:AddDoubleLine("Total requested  #"..o.root,tostring(t.total))
@@ -1095,7 +1152,7 @@ local function createBoard()
     ghost:SetScript("OnUpdate",follow)
     local function startDrag(card)
         local o=card.order
-        if not o or not o.kind then return end
+        if not o or o.members then return end
         leave()
         dragging=o
         card.moved=true

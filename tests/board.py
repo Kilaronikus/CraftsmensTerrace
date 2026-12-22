@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2d','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2e','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2d','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2e','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2d'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2e'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.2d (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.2e (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.2d' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.2e' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -175,7 +175,8 @@ end
 function api:Hide() self.visible=false; if self.OnHide then self:OnHide() end end
 function api:Show() self.visible=true; if self.OnShow then self:OnShow() end end
 function api:IsShown() return self.visible end
-function api:GetWidth() return 1024 end
+function api:GetWidth() return self.w or 1024 end
+function api:ClearAllPoints() self.anchor,self.px,self.py=nil,nil,nil end
 function api:GetHeight() return 768 end
 function api:SetScale(n) self.scale=n end
 function api:GetScale() return self.scale end
@@ -191,6 +192,8 @@ function api:SetTexCoord(...) self.uv={...} end
 function api:SetBackdrop(spec) self.backdrop=spec end
 function api:SetPoint(anchor,x,y) self.anchor,self.px,self.py=anchor,x,y end
 function api:SetSize(w,h) self.w,self.h=w,h end
+function api:SetTextInsets(l,r,t,b) self.insets={l,r,t,b} end
+function api:SetJustifyH(align) self.align=align end
 function api:SetRotation(angle) self.angle=angle end
 function api:SetBlendMode(mode) self.blend=mode end
 function api:SetVertexColor(r,g,b,a) self.tint={r,g,b,a} end
@@ -1113,7 +1116,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.2d","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.3.2e","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1292,23 +1295,22 @@ gather.execute(ui+"""
 buttons["+ New Order"]:OnClick()
 local input
 for _,e in ipairs(elements) do if e.OnReceiveDrag then input=e end end
-local function verify(q,label,icon)
+local function verify(q,label)
     input:SetText(q); input:OnTextChanged(true)
     for _,row in ipairs(elements) do
         if row.visible and row.entry and row.entry.title==q then
             assert(row.trade.text==label)
-            if icon then assert(row.gather.visible and row.gather.texture:find(icon))
-            else assert(not row.gather.visible) end
+            assert(row.gather==nil and row.icon.visible and row.label.width+row.trade:GetStringWidth()<=318)
             return
         end
     end
     error(q)
 end
-verify("Iron Ore","Blacksmithing","Trade_Mining")
-verify("Iron Bar","Mining",nil)
-verify("Peacebloom","Herbalism","Trade_Herbalism")
-verify("Light Leather","Skinning","Pelt")
-verify("Raw Brilliant Smallfish","Fishing","Fishing")
+verify("Iron Ore","Blacksmithing / Mining")
+verify("Iron Bar","Mining")
+verify("Peacebloom","Herbalism")
+verify("Light Leather","Skinning")
+verify("Raw Brilliant Smallfish","Fishing")
 """)
 print("Gathering sources, recipe precedence, processed materials and row reuse passed")
 
@@ -1354,3 +1356,47 @@ slots[1]:OnMouseUp("LeftButton")
 assert(fields[3].text==letter.."\nEdited" and fields[3].parent.scrollY==0)
 """)
 print("Letter field, scroll, CRLF, control rejection, Unicode, edit, sync and reload passed")
+
+layout=guild_client("Arthur")
+layout.execute("""
+buttons["+ New Order"]:OnClick()
+local dialog=fields[1].parent
+assert(dialog.w==490 and dialog.h==374)
+local function centered(label)
+    local left,right=buttons[label],buttons.Close
+    assert(left.px>=16 and math.abs(left.px-(dialog.w-right.px-right.w))<=1)
+end
+centered("Create Order")
+local gold,silver,copper=fields[4],fields[5],fields[6]
+local coinCount=0
+for _,e in ipairs(elements) do
+    if e.parent==gold or e.parent==silver or e.parent==copper then
+        if e.texture and e.texture:find("MoneyFrame") then
+            assert(e.w==14 and e.h==14)
+            coinCount=coinCount+1
+        end
+    end
+end
+assert(coinCount==3)
+for _,field in ipairs({gold,silver,copper}) do
+    assert(field.align=="CENTER" and field.insets[1]==field.insets[2])
+    assert(field.py==gold.py and field.py-fields[2].py<fields[2].h)
+    assert(field.px>=210+12 and field.px+field.w+19<=468-12)
+end
+assert(math.abs((gold.px-210)-(468-copper.px-copper.w-19))<=1)
+assert(silver.px-gold.px-gold.w==copper.px-silver.px-silver.w)
+local focused
+function api:SetFocus() focused=self end
+local route={fields[2],gold,silver,copper,fields[3],fields[1]}
+for i=1,#route-1 do route[i]:OnTabPressed(); assert(focused==route[i+1]) end
+fields[1]:SetText("Healing Potion")
+gold:SetText("999999"); silver:SetText("99"); copper:SetText("99")
+buttons["Create Order"]:OnClick()
+assert(slots[1].order.reward==9999999999)
+slots[1]:OnMouseUp("LeftButton")
+centered("Take Order")
+buttons.Edit:OnClick()
+centered("Save")
+assert(gold.text=="999999" and silver.text=="99" and copper.text=="99")
+""")
+print("Compact dialog, coin bounds and centering, tab order and full reward passed")

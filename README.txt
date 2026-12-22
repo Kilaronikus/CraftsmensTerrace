@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.3.2d | Forever 16001
+Craftsmen's Terrace 0.3.2e | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -29,7 +29,7 @@ ready time in Ready. The gold timer follows the oldest remaining part.
 Group by Item folds cards from different customers. Click a group to reveal its
 cards, then click or drag individual cards. Samples stay separate.
 Hover over an order to check its total and the quantities in each stage.
-Gathering icons mark common Classic ores, stones, herbs, hides, leather and fish.
+Gathering labels identify common Classic ores, stones, herbs, hides, leather and fish.
 Search shows professions using an item first, then its producers if no uses are known.
 Open professions and the bank to build a persistent local catalog. Clear
 profession filters to index more recipes. /cterrace catalog shows scan counts.
@@ -62,7 +62,7 @@ Drag them between adjacent columns just like local orders. Demo changes reset
 on /reload, and do not create saved orders.
 Guild mode shares all new orders and comments, including personal orders.
 Local history and samples stay private. The board updates while closed.
-Versions 0.3.2 through 0.3.2d use B4. The customer imports active 0.3.0c orders.
+Versions 0.3.2 through 0.3.2e use B4. The customer imports active 0.3.0c orders.
 Any client with a copy can share it while the customer is offline.
 Provisional claims may shrink after sync. Check chat for adjustments.
 Guildmates can recover the entire history, including prior comments.
@@ -83,6 +83,7 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.3.2e - compact Classic order dialog, centered money fields and text profession labels.
 Changelog 0.3.2d - compact parchment letters with multiline comments.
 Changelog 0.3.2c - gathering icons and a compact Classic slider capped at 200.
 Changelog 0.3.2b - show reagent professions before producing professions in search.

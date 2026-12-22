@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.2d"
+local prefix, version = "CTerrace01", "0.3.2e"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -68,7 +68,7 @@ local function networkStatus()
     if token then return "Checking..." end
     if net.data and replies>0 then
         local compatible=0
-        for _,v in pairs(peers) do if v:match("^0%.3%.2[abcd]?$") then compatible=compatible+1 end end
+        for _,v in pairs(peers) do if v:match("^0%.3%.2[abcde]?$") then compatible=compatible+1 end end
         if compatible<replies then return "Compatible: "..compatible.."/"..replies end
     end
     if replies>0 then return "Replies: "..replies end
@@ -476,16 +476,20 @@ local function addProfession(e,role,profession)
         revision=revision+1
     end
 end
+local gatheredBy={}
 local function professionLabel(e)
+    local source=gatheredBy[e.id]
     local roles=e.usedBy or e.createdBy
-    if not roles then return end
+    if not roles then return source end
     local first,n=nil,0
     for profession in pairs(roles) do
         if not first or profession<first then first=profession end
         n=n+1
     end
-    if n>1 then return first.." +"..(n-1) end
-    return first
+    if not first then return source end
+    local label=n>1 and (first.." +"..(n-1)) or first
+    if source and not roles[source] then label=label.." / "..source end
+    return label
 end
 local function remember(id,title,icon,spell)
     if type(id)~="number" or id<=0 or type(title)~="string" or title=="" or title:find("[|%c]") then return end
@@ -615,19 +619,17 @@ end
 
 -- Source hints only decorate items already known to the client. Broad trade
 -- goods subclasses include finished products such as bars and cured hides.
-local gatheredBy={}
-local function gatheringSource(name,icon,ids)
-    local source={name=name,icon="Interface\\Icons\\"..icon}
-    for _,id in ipairs(ids) do gatheredBy[id]=source end
+local function gatheringSource(name,ids)
+    for _,id in ipairs(ids) do gatheredBy[id]=name end
 end
-gatheringSource("Mining","Trade_Mining",{
+gatheringSource("Mining",{
     2770,2771,2772,2775,2776,3858,7911,10620,11370,2835,2836,2838,7912,12365})
-gatheringSource("Skinning","INV_Misc_Pelt_Wolf_01",{
+gatheringSource("Skinning",{
     2934,2318,2319,4234,4304,8170,783,4232,4235,8169,8171,15417,15412,15414,15415,15416})
-gatheringSource("Herbalism","Trade_Herbalism",{
+gatheringSource("Herbalism",{
     2447,765,2449,785,2450,2452,2453,3820,3821,3355,3369,3356,3357,3358,
     3818,3819,4625,8831,8836,8838,8839,8845,8846,13463,13464,13465,13466,13467,13468})
-gatheringSource("Fishing","Trade_Fishing",{
+gatheringSource("Fishing",{
     6291,6303,6289,6361,6308,6362,6358,6359,8365,13754,13755,13756,13758,13759,13760,13888,13889,13893})
 
 local function itemSearch(f,name,qty,note,data,examples,warning)
@@ -694,14 +696,9 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
             if e then
                 b.icon:SetTexture(e.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
                 b.label:SetText(e.title)
-                local source=gatheredBy[e.id]
-                local profession=e.profession or (source and source.name)
-                b.label:SetWidth(source and 198 or (profession and 218 or 326))
+                local profession=e.profession
                 b.trade:SetText(profession or "")
-                if source then
-                    b.gather:SetTexture(source.icon)
-                    b.gather:Show()
-                else b.gather:Hide() end
+                b.label:SetWidth(profession and (318-math.min(168,math.ceil(b.trade:GetStringWidth()))) or 326)
                 if offset+i==selected then b.mark:Show() else b.mark:Hide() end
                 b:Show()
             else b:Hide() end
@@ -728,11 +725,7 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
         b.icon:SetSize(22,22)
         b.icon:SetPoint("LEFT",3,0)
         b.label=textAt(b,"GameFontHighlight",32,6,326)
-        b.trade=textAt(b,"GameFontNormalSmall",252,7,106,"RIGHT")
-        b.gather=b:CreateTexture(nil,"ARTWORK")
-        b.gather:SetSize(16,16)
-        b.gather:SetPoint("TOPLEFT",233,-5)
-        b.gather:SetTexCoord(.08,.92,.08,.92)
+        b.trade=textAt(b,"GameFontNormalSmall",190,7,168,"RIGHT")
         b.mark=fill(b,1,.72,.2,.17,0,"BORDER")
         fill(b,1,.72,.2,.27,0,"HIGHLIGHT")
         b:SetScript("OnClick",function(self) choose(self.entry) end)
@@ -1500,7 +1493,7 @@ local function displayID(id)
     return serial and ("G"..serial) or id
 end
 
-local function merchantFrame(mask,width,height)
+local function merchantFrame(mask,width,height,plaque)
     local f=CreateFrame("Frame",nil,mask,BackdropTemplateMixin and "BackdropTemplate" or nil)
     f:SetSize(width,height)
     f:SetPoint("CENTER")
@@ -1512,8 +1505,15 @@ local function merchantFrame(mask,width,height)
             tile=true,tileSize=32,insets={left=6,right=6,top=6,bottom=6}})
         f:SetBackdropBorderColor(1,.82,.53,1)
     end
-    strip(f,14,12,width-28,27,.19,.126,.067,"ARTWORK")
-    strip(f,14,39,width-28,1,.56,.39,.15,"ARTWORK")
+    if plaque then
+        local header=f:CreateTexture(nil,"ARTWORK")
+        header:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
+        header:SetPoint("TOP",0,14)
+        header:SetSize(304,64)
+    else
+        strip(f,14,12,width-28,27,.19,.126,.067,"ARTWORK")
+        strip(f,14,39,width-28,1,.56,.39,.15,"ARTWORK")
+    end
     strip(f,14,height-54,width-28,1,.49,.34,.14,"ARTWORK")
     return f
 end
@@ -1657,7 +1657,7 @@ end
 
 local function letterField(f,mask)
     local sheet=CreateFrame("Frame",nil,f)
-    sheet:SetPoint("TOPLEFT",22,-196)
+    sheet:SetPoint("TOPLEFT",22,-198)
     sheet:SetSize(446,62)
     fill(sheet,.35,.22,.09,1)
     fill(sheet,.83,.69,.46,1,2,"BORDER")
@@ -1718,13 +1718,13 @@ local function orderDialog(w,data,refresh,examples,request)
     mask:EnableMouse(true)
     mask:EnableMouseWheel(true)
     fill(mask,0,0,0,.64,7)
-    local f=merchantFrame(mask,490,420)
-    local heading=textAt(f,"GameFontNormalLarge",24,18,442,"CENTER")
-    strip(f,20,48,450,63,.30,.22,.115,"ARTWORK"):SetDrawLayer("ARTWORK",-2)
-    strip(f,21,49,448,61,.135,.098,.062,"ARTWORK"):SetDrawLayer("ARTWORK",-1)
-    local icon=inventorySlot(f,31,58,42)
-    local info=textAt(f,"GameFontHighlightSmall",89,86,367)
-    local warning=textAt(f,"GameFontNormal",16,341,458,"CENTER")
+    local f=merchantFrame(mask,490,374,true)
+    local heading=textAt(f,"GameFontNormal",123,4,244,"CENTER")
+    strip(f,22,32,446,62,.35,.25,.12,"ARTWORK"):SetDrawLayer("ARTWORK",-2)
+    strip(f,23,33,444,60,.12,.085,.052,"ARTWORK"):SetDrawLayer("ARTWORK",-1)
+    local icon=inventorySlot(f,32,42,42)
+    local info=textAt(f,"GameFontHighlightSmall",89,71,245)
+    local warning=textAt(f,"GameFontNormal",18,298,454,"CENTER")
     local function field(x,y,width,limit)
         local e=CreateFrame("EditBox",nil,f,"InputBoxTemplate")
         e:SetPoint("TOPLEFT",x,-y)
@@ -1734,24 +1734,32 @@ local function orderDialog(w,data,refresh,examples,request)
         e:SetScript("OnEscapePressed",function() mask:Hide() end)
         return e
     end
-    local name=field(94,55,361,80)
-    local qty=field(346,123,70,8)
+    local name=field(94,39,361,80)
+    local qty=field(76,121,68,8)
     qty:SetJustifyH("CENTER")
     local note,displayNote=letterField(f,mask)
-    strip(f,22,268,446,36,.145,.101,.063,"ARTWORK")
-    local priceLabel=textAt(f,"GameFontNormal",28,279,120)
-    local priceValue=textAt(f,"GameFontHighlight",153,279,302)
+    -- Align the two control groups by their centers, including coin art.
+    local priceX,priceWidth=210,258
+    strip(f,22,100,446,68,.115,.078,.045,"ARTWORK")
+    strip(f,203,105,1,58,.42,.29,.12,"ARTWORK")
+    local priceLabel=textAt(f,"GameFontNormal",priceX,106,priceWidth,"CENTER")
+    local priceValue=textAt(f,"GameFontHighlight",priceX,134,priceWidth,"CENTER")
     local coins={}
+    local widths={72,36,36}
+    local size,gap,space=14,5,14
+    local total=widths[1]+widths[2]+widths[3]+3*(gap+size)+2*space
+    local x=priceX+math.floor((priceWidth-total)/2)
     for i,kind in ipairs({"Gold","Silver","Copper"}) do
-        local x=155+(i-1)*112
-        local input=field(x,274,i==1 and 75 or 52,i==1 and 6 or 2)
-        input:SetJustifyH("RIGHT")
+        local input=field(x,128,widths[i],i==1 and 6 or 2)
+        input:SetJustifyH("CENTER")
+        input:SetTextInsets(3,3,0,0)
         if input.SetNumeric then input:SetNumeric(true) end
         local coin=input:CreateTexture(nil,"OVERLAY")
         coin:SetTexture("Interface\\MoneyFrame\\UI-"..kind.."Icon")
-        coin:SetSize(15,15)
-        coin:SetPoint("LEFT",input,"RIGHT",5,0)
+        coin:SetSize(size,size)
+        coin:SetPoint("LEFT",input,"RIGHT",gap,0)
         coins[i]=input
+        x=x+widths[i]+gap+size+space
     end
     local function readReward()
         local sum=0
@@ -1763,10 +1771,10 @@ local function orderDialog(w,data,refresh,examples,request)
         end
         return sum
     end
-    local title=textAt(f,"GameFontNormalLarge",89,59,368)
-    local caption=textAt(f,"GameFontNormal",25,175,365)
-    local quantity=textAt(f,"GameFontNormal",25,128,102)
-    local fixed=textAt(f,"GameFontHighlight",132,128,320)
+    local title=textAt(f,"GameFontNormalLarge",89,43,368)
+    local caption=textAt(f,"GameFontNormal",25,177,365)
+    local quantity=textAt(f,"GameFontNormal",24,106,172,"CENTER")
+    local fixed=textAt(f,"GameFontHighlightSmall",24,134,172,"CENTER")
     local hint=textAt(name,"GameFontHighlightSmall",3,6,350)
     hint:SetTextColor(.65,.59,.47)
     hint:SetText("Item name or enchant • drag an item here")
@@ -1787,9 +1795,9 @@ local function orderDialog(w,data,refresh,examples,request)
         displayNote(history[page].text,false)
         showComment(now())
     end
-    local prev=button(f,395,168,32,"<",function() turn(-1) end)
-    local nextPage=button(f,430,168,32,">",function() turn(1) end)
-    local slider=quantitySlider(f,309,149,144)
+    local prev=button(f,395,170,32,"<",function() turn(-1) end)
+    local nextPage=button(f,430,170,32,">",function() turn(1) end)
+    local slider=quantitySlider(f,38,148,144)
     local limit,busy=9999,false
     local function setAmount(n,source)
         if busy then return end
@@ -1809,18 +1817,18 @@ local function orderDialog(w,data,refresh,examples,request)
         local n=tonumber(qty:GetText())
         if n then setAmount(n,qty) end
     end)
-    local minus=button(f,301,123,34,"-",function() setAmount((tonumber(qty:GetText()) or 1)-1) end)
-    local plus=button(f,426,123,34,"+",function() setAmount((tonumber(qty:GetText()) or 0)+1) end)
+    local minus=button(f,34,121,32,"-",function() setAmount((tonumber(qty:GetText()) or 1)-1) end)
+    local plus=button(f,154,121,32,"+",function() setAmount((tonumber(qty:GetText()) or 0)+1) end)
     local partial=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    partial:SetPoint("TOPLEFT",21,-312)
+    partial:SetPoint("TOPLEFT",21,-266)
     partial:SetSize(25,25)
     textAt(partial,"GameFontNormal",28,6,186):SetText("Allow partial fulfillment")
     local merge=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    merge:SetPoint("TOPLEFT",249,-312)
+    merge:SetPoint("TOPLEFT",249,-266)
     merge:SetSize(25,25)
     textAt(merge,"GameFontNormal",28,6,190):SetText("Merge with existing order")
     local priority=CreateFrame("CheckButton","CraftsmensTerraceGuildOrder",f,"UICheckButtonTemplate")
-    priority:SetPoint("TOPLEFT",345,-13)
+    priority:SetPoint("TOPLEFT",345,-65)
     priority:SetSize(25,25)
     textAt(priority,"GameFontNormal",27,6,98):SetText("Guild Order")
     priority:Hide()
@@ -1850,7 +1858,7 @@ local function orderDialog(w,data,refresh,examples,request)
     priority:SetScript("OnClick",previewMerge)
     partial:SetScript("OnClick",previewMerge)
     local timing={}
-    for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),318,153,"CENTER") end
+    for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),272,153,"CENTER") end
     local function updateTiming(stamp)
         if editing and officerAccess() then priority:Show() else priority:Hide() end
         if current and not editing then showComment(stamp) end
@@ -1866,7 +1874,22 @@ local function orderDialog(w,data,refresh,examples,request)
             else label:SetText("") end
         end
     end
-    local primary,secondary,edit,duplicate
+    local primary,secondary,edit,duplicate,close
+    local function arrangeActions()
+        local actions={primary}
+        if secondary:IsShown() then actions[#actions+1]=secondary end
+        if edit:IsShown() then actions[#actions+1]=edit end
+        actions[#actions+1]=close
+        local gap=#actions==4 and 4 or 10
+        local width=(#actions-1)*gap
+        for _,action in ipairs(actions) do width=width+action:GetWidth() end
+        local x=math.floor((490-width)/2)
+        for _,action in ipairs(actions) do
+            action:ClearAllPoints()
+            action:SetPoint("TOPLEFT",x,-333)
+            x=x+action:GetWidth()+gap
+        end
+    end
     local function open(o,mode)
         mask.root=mode~="copy" and o and o.root or nil
         if not mode or mode=="new" then page=1 end
@@ -1941,6 +1964,7 @@ local function orderDialog(w,data,refresh,examples,request)
             if o.stage==3 then warning:SetText("Confirming receipt archives the selected quantity.") end
             if not o.sample and o.stage==1 and net.can(o,false) and (not o.guild or officerAccess()) then edit:Show() else edit:Hide() end
         end
+        arrangeActions()
     end
     local function apply(first)
         local o=current
@@ -2048,15 +2072,15 @@ local function orderDialog(w,data,refresh,examples,request)
         mask:Hide()
         refresh(o)
     end
-    primary=button(f,17,378,140,"",function() apply(true) end)
-    secondary=button(f,159,378,135,"",function() apply(false) end)
-    edit=button(f,296,378,68,"Edit",function() open(current,"edit") end)
-    duplicate=button(f,369,14,100,"Duplicate",function() open(current,"copy") end)
-    button(f,366,378,107,"Close",function() mask:Hide() end)
-    qty:SetScript("OnTabPressed",function() if editing then note:SetFocus() else qty:ClearFocus() end end)
-    note:SetScript("OnTabPressed",function() coins[1]:SetFocus() end)
+    primary=button(f,19,333,140,"",function() apply(true) end)
+    secondary=button(f,162,333,135,"",function() apply(false) end)
+    edit=button(f,300,333,68,"Edit",function() open(current,"edit") end)
+    duplicate=button(f,360,66,100,"Duplicate",function() open(current,"copy") end)
+    close=button(f,371,333,100,"Close",function() mask:Hide() end)
+    qty:SetScript("OnTabPressed",function() if editing then coins[1]:SetFocus() else qty:ClearFocus() end end)
+    note:SetScript("OnTabPressed",function() name:SetFocus() end)
     for i,input in ipairs(coins) do
-        local nextField=coins[i+1] or name
+        local nextField=coins[i+1] or note
         input:SetScript("OnTabPressed",function() nextField:SetFocus() end)
     end
     mask:SetScript("OnHide",function()

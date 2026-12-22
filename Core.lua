@@ -161,22 +161,31 @@ local function guildChanged()
         end)
     end
 end
+local function isSelf(sender,kind,id)
+    local player = UnitName and UnitName("player")
+    if not player then return kind=="Q" and id==token end
+    if sender==player then return true end
+    local name,suffix = sender:match("^([^%s%-]+)[%s%-]+(.+)$")
+    if name~=player then return false end
+    -- Forever may append a space-separated suffix unlike the local realm.
+    if kind=="Q" and id==token then return true end
+    local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or
+        (GetRealmName and GetRealmName())
+    return not realm or suffix:gsub("%s",""):lower()==realm:gsub("%s",""):lower()
+end
 local function onMessage(msg,sender)
     if type(msg)~="string" or #msg>32 or type(sender)~="string" or sender=="" or not IsInGuild() then return end
     local kind,id,suffix = msg:match("^([QR])([PS]%d%d%d%d%d%d)(.*)$")
     if not kind then return end
     local remote = suffix:match("^:1:(%d+%.%d+%.%d+%a?)$")
     if not remote and (suffix~="" or kind~="Q") then return end
-    local player = UnitName and UnitName("player")
-    local realm = GetNormalizedRealmName and GetNormalizedRealmName()
-    if player and (sender==player or sender==player.."-"..(realm or "")) then
+    if isSelf(sender,kind,id) then
         echoes=echoes+1
         return
     end
-    if not realm and player and sender:match("^[^-]+")==player then return end
     local t = GetTime()
     if kind=="Q" then
-        if (not player and id==token) or (recent[sender] and t-recent[sender].time<10) then return end
+        if recent[sender] and t-recent[sender].time<10 then return end
         recent[sender]={time=t,version=remote}
         send("R"..id..(remote and wire or ""))
     elseif id==token and t-started<10 and not peers[sender] then

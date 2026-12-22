@@ -82,6 +82,20 @@ def status(g,*fields):
     g.cmd('debug')
     assert all(field in g.report for field in fields),g.report
 
+solo=client('Sarinn')
+query=solo.out[1]
+solo.fire(None,'CHAT_MSG_ADDON','CTerrace01',query,'GUILD','Sarinn Naarazan')
+assert len(solo.out)==1, 'Answered our own guild probe'
+solo.timer()
+status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
+solo.GetNormalizedRealmName=lambda: 'Naarazan'
+for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0a','GUILD',sender)
+status(solo,'Self echoes = 4','Send attempts = 1')
+for sender in ('Sarinn-Other','Sarinna Naarazan'):
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0a','GUILD',sender)
+status(solo,'Send attempts = 3','Received = 2')
+
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
 assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.0a'

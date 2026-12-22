@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.2e** shares new orders and comments automatically over GUILD.
+Version **0.3.2f** shares new orders and comments automatically over GUILD.
 Compatible with 0.3.2 over B4. Check for **Guild orders** in the board header.
 
 ## Install
@@ -103,7 +103,7 @@ release, finish or reopen their work while the customer is offline. Only the
 customer may edit, cancel open units or confirm receipt.
 
 **Upgrade together.** Discovery still sees older clients, but the B4 board
-supports 0.3.2 through 0.3.2e. Each customer imports their own active 0.3.0c orders once.
+supports 0.3.2 through 0.3.2f. Each customer imports their own active 0.3.0c orders once.
 Other players receive those orders when a copy becomes available. Old local
 orders and samples stay private. The previous guild data is retained locally.
 
@@ -135,7 +135,7 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.2e for the test.
+not a live roster. Both players should install 0.3.2f for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. Legacy unversioned requests still get a legacy response.

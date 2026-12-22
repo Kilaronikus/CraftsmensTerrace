@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.2e"
+local prefix, version = "CTerrace01", "0.3.2f"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -68,7 +68,7 @@ local function networkStatus()
     if token then return "Checking..." end
     if net.data and replies>0 then
         local compatible=0
-        for _,v in pairs(peers) do if v:match("^0%.3%.2[abcde]?$") then compatible=compatible+1 end end
+        for _,v in pairs(peers) do if v:match("^0%.3%.2[abcdef]?$") then compatible=compatible+1 end end
         if compatible<replies then return "Compatible: "..compatible.."/"..replies end
     end
     if replies>0 then return "Replies: "..replies end
@@ -1735,7 +1735,10 @@ local function orderDialog(w,data,refresh,examples,request)
         return e
     end
     local name=field(94,39,361,80)
-    local qty=field(76,121,68,8)
+    -- InputBoxTemplate extends five pixels to the left of its edit region.
+    local center,halfBox,buttonWidth,buttonGap=110,36,32,6
+    local qty=field(center-halfBox+5,121,2*halfBox-5,8)
+    qty:SetTextInsets(0,5,0,0)
     qty:SetJustifyH("CENTER")
     local note,displayNote=letterField(f,mask)
     -- Align the two control groups by their centers, including coin art.
@@ -1745,12 +1748,12 @@ local function orderDialog(w,data,refresh,examples,request)
     local priceLabel=textAt(f,"GameFontNormal",priceX,106,priceWidth,"CENTER")
     local priceValue=textAt(f,"GameFontHighlight",priceX,134,priceWidth,"CENTER")
     local coins={}
-    local widths={72,36,36}
+    local coinWidth=36
     local size,gap,space=14,5,14
-    local total=widths[1]+widths[2]+widths[3]+3*(gap+size)+2*space
+    local total=3*(coinWidth+gap+size)+2*space
     local x=priceX+math.floor((priceWidth-total)/2)
     for i,kind in ipairs({"Gold","Silver","Copper"}) do
-        local input=field(x,128,widths[i],i==1 and 6 or 2)
+        local input=field(x,128,coinWidth,i==1 and 6 or 2)
         input:SetJustifyH("CENTER")
         input:SetTextInsets(3,3,0,0)
         if input.SetNumeric then input:SetNumeric(true) end
@@ -1759,7 +1762,7 @@ local function orderDialog(w,data,refresh,examples,request)
         coin:SetSize(size,size)
         coin:SetPoint("LEFT",input,"RIGHT",gap,0)
         coins[i]=input
-        x=x+widths[i]+gap+size+space
+        x=x+coinWidth+gap+size+space
     end
     local function readReward()
         local sum=0
@@ -1797,7 +1800,7 @@ local function orderDialog(w,data,refresh,examples,request)
     end
     local prev=button(f,395,170,32,"<",function() turn(-1) end)
     local nextPage=button(f,430,170,32,">",function() turn(1) end)
-    local slider=quantitySlider(f,38,148,144)
+    local slider=quantitySlider(f,center-72,148,144)
     local limit,busy=9999,false
     local function setAmount(n,source)
         if busy then return end
@@ -1817,8 +1820,8 @@ local function orderDialog(w,data,refresh,examples,request)
         local n=tonumber(qty:GetText())
         if n then setAmount(n,qty) end
     end)
-    local minus=button(f,34,121,32,"-",function() setAmount((tonumber(qty:GetText()) or 1)-1) end)
-    local plus=button(f,154,121,32,"+",function() setAmount((tonumber(qty:GetText()) or 0)+1) end)
+    local minus=button(f,center-halfBox-buttonGap-buttonWidth,120,buttonWidth,"-",function() setAmount((tonumber(qty:GetText()) or 1)-1) end)
+    local plus=button(f,center+halfBox+buttonGap,120,buttonWidth,"+",function() setAmount((tonumber(qty:GetText()) or 0)+1) end)
     local partial=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
     partial:SetPoint("TOPLEFT",21,-266)
     partial:SetSize(25,25)
@@ -1841,6 +1844,9 @@ local function orderDialog(w,data,refresh,examples,request)
     end
     local function previewMerge()
         if not editing then return end
+        -- Keep the full gold amount visible when the edit box scrolls.
+        local gold=coins[1]:GetText() or ""
+        priceLabel:SetText(#gold>=4 and ("Total reward  ("..gold.."g)") or "Total reward")
         local item=(name:GetText() or ""):match("^%s*(.-)%s*$")
         if name:GetText()=="" then hint:Show() else hint:Hide() end
         local match=lookup(item)

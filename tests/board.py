@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2e','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2f','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2e','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2f','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2e'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2f'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.2e (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.2f (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.2e' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.2f' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -1116,7 +1116,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.2e","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.3.2f","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1378,7 +1378,13 @@ for _,e in ipairs(elements) do
     end
 end
 assert(coinCount==3)
+local qty=fields[2]
+local minus,plus=buttons["-"],buttons["+"]
+assert(minus.py==plus.py and minus.w==plus.w)
+assert(qty.px-5-minus.px-minus.w==plus.px-qty.px-qty.w)
+assert((minus.px+plus.px+plus.w)/2==110)
 for _,field in ipairs({gold,silver,copper}) do
+    assert(field.w==36 and field.h==24)
     assert(field.align=="CENTER" and field.insets[1]==field.insets[2])
     assert(field.py==gold.py and field.py-fields[2].py<fields[2].h)
     assert(field.px>=210+12 and field.px+field.w+19<=468-12)
@@ -1391,6 +1397,10 @@ local route={fields[2],gold,silver,copper,fields[3],fields[1]}
 for i=1,#route-1 do route[i]:OnTabPressed(); assert(focused==route[i+1]) end
 fields[1]:SetText("Healing Potion")
 gold:SetText("999999"); silver:SetText("99"); copper:SetText("99")
+gold:OnTextChanged(true)
+local full
+for _,el in ipairs(elements) do if el.text=="Total reward  (999999g)" then full=el end end
+assert(full)
 buttons["Create Order"]:OnClick()
 assert(slots[1].order.reward==9999999999)
 slots[1]:OnMouseUp("LeftButton")

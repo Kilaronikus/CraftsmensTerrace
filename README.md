@@ -13,7 +13,7 @@ Restart the client for a new installation.
 
 ## Try the board
 
-1. Open `/cterrace` and select **New Order**.
+1. Left-click the minimap anvil or use `/cterrace`, then select **New Order**.
 2. Enter a name or drag an item from your bags. Choose a quantity and leave
    **Allow partial fulfillment** enabled to split the work.
 3. Drag a card from **Open** to **In Progress**, choose a quantity and accept.
@@ -29,6 +29,9 @@ group to reveal its actionable cards.
 Use **Show Samples** for temporary practice orders. Local orders persist per
 character in `CraftsmensTerraceDB`. Run `/cterrace debug` to inspect the client
 build, saved data and guild connectivity.
+
+Right-click the anvil for diagnostics. Drag it around the minimap to save a
+new position. Use `/cterrace minimap reset` to return it to seven o'clock.
 
 ## Guild discovery
 

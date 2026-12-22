@@ -14,6 +14,11 @@ local defaultPrefix = { Success = 0, DuplicatePrefix = 1, InvalidPrefix = 2, Max
 local L = { title = "Craftsmen's Terrace", copy = "Ctrl+C to copy  |  Esc to close",
   hint = "/cterrace ping   /cterrace users   /cterrace test   /cterrace sync" }
 local function say(s) print("|cffedbc66CT|r " .. s) end
+local function setEmblem(texture)
+    local icon="Interface\\Icons\\Trade_BlackSmithing"
+    if SetPortraitToTexture then SetPortraitToTexture(texture,icon)
+    else texture:SetTexture(icon) end
+end
 local function describe(ok, value, codes)
     if not ok then return "API error" end
     if type(value) == "number" and codes then
@@ -944,9 +949,7 @@ local function createBoard()
     local portrait=title:CreateTexture(nil,"ARTWORK")
     portrait:SetSize(40,40)
     portrait:SetPoint("TOPLEFT",7,2)
-    if SetPortraitToTexture then
-        SetPortraitToTexture(portrait,"Interface\\Icons\\Trade_BlackSmithing")
-    else portrait:SetTexture("Interface\\Icons\\Trade_BlackSmithing") end
+    setEmblem(portrait)
     local ring=title:CreateTexture(nil,"OVERLAY")
     ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     ring:SetSize(72,72)
@@ -1252,6 +1255,20 @@ local function createBoard()
     refresh()
     return w
 end
+local minimapButton
+local function positionButton(x,y)
+    local length=math.sqrt(x*x+y*y)
+    if length<0.001 then return end
+    minimapButton:ClearAllPoints()
+    minimapButton:SetPoint("CENTER",Minimap,"CENTER",
+        x/length*(Minimap:GetWidth()/2+5),y/length*(Minimap:GetHeight()/2+5))
+end
+local function restoreButton()
+    local p=db.minimap
+    if type(p)=="table" and type(p.x)=="number" and type(p.y)=="number"
+        and (p.x~=0 or p.y~=0) then positionButton(p.x,p.y)
+    else positionButton(-1,-math.sqrt(3)) end
+end
 local function command(cmd)
     cmd = cmd:lower():match("^%s*(.-)%s*$")
     if cmd == "ping" then probe("P")
@@ -1267,6 +1284,9 @@ local function command(cmd)
     elseif cmd == "clearlogs" then
         resetNetwork()
         db.report = nil
+    elseif cmd == "minimap reset" then
+        db.minimap=nil
+        if minimapButton then restoreButton() minimapButton:Show() end
     elseif cmd == "debug" then
         if board then board:Hide() end
         show()
@@ -1276,6 +1296,66 @@ local function command(cmd)
         elseif board:IsShown() then board:Hide()
         else board:Show() end
     else say("/cterrace  |  /cterrace debug  |  "..L.hint) end
+end
+local function setupMinimap()
+    if not Minimap or minimapButton then return end
+    local b=CreateFrame("Button","CraftsmensTerraceMinimapButton",Minimap)
+    minimapButton=b
+    b:SetSize(32,32)
+    b:SetFrameLevel(Minimap:GetFrameLevel()+8)
+    b:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    local icon=b:CreateTexture(nil,"ARTWORK")
+    icon:SetSize(24,24)
+    icon:SetPoint("CENTER")
+    setEmblem(icon)
+    local border=b:CreateTexture(nil,"OVERLAY")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    border:SetSize(54,54)
+    border:SetPoint("TOPLEFT")
+    b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    restoreButton()
+    Minimap:HookScript("OnSizeChanged",restoreButton)
+    local dragging=false
+    local function leave()
+        if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+    end
+    b:SetScript("OnEnter",function()
+        if dragging then return end
+        GameTooltip:SetOwner(b,"ANCHOR_LEFT")
+        GameTooltip:AddLine(L.title.."  "..version)
+        GameTooltip:AddLine("Left-click: Toggle order board",1,1,1)
+        GameTooltip:AddLine("Right-click: Diagnostics",1,1,1)
+        GameTooltip:AddLine("Drag to move around the minimap",.8,.8,.8)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave",leave)
+    b:SetScript("OnClick",function(_,key)
+        leave()
+        command(key=="RightButton" and "debug" or "")
+    end)
+    local function move()
+        local cx,cy=Minimap:GetCenter()
+        if not cx then return end
+        local x,y=GetCursorPosition()
+        local scale=Minimap:GetEffectiveScale()
+        x,y=x/scale-cx,y/scale-cy
+        if x*x+y*y<1 then return end
+        if type(db.minimap)~="table" then db.minimap={} end
+        db.minimap.x,db.minimap.y=x,y
+        positionButton(x,y)
+    end
+    b:SetScript("OnDragStart",function()
+        leave()
+        dragging=true
+        b:SetScript("OnUpdate",move)
+    end)
+    local function stop()
+        dragging=false
+        b:SetScript("OnUpdate",nil)
+    end
+    b:SetScript("OnDragStop",stop)
+    b:SetScript("OnHide",stop)
 end
 frame:RegisterEvent("ADDON_LOADED")
 frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
@@ -1297,7 +1377,9 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         frame:RegisterEvent("PLAYER_LOGIN")
         frame:RegisterEvent("PLAYER_GUILD_UPDATE")
         frame:RegisterEvent("PLAYER_LOGOUT")
-    elseif event=="PLAYER_LOGIN" or event=="PLAYER_GUILD_UPDATE" then guildChanged()
+    elseif event=="PLAYER_LOGIN" or event=="PLAYER_GUILD_UPDATE" then
+        guildChanged()
+        if event=="PLAYER_LOGIN" then setupMinimap() end
     elseif event == "PLAYER_LOGOUT" then report()
     elseif event=="CHAT_MSG_ADDON" and first==prefix and channel=="GUILD" then
         onMessage(msg,sender)

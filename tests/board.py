@@ -181,6 +181,41 @@ for _,f in ipairs(elements) do if f.clock then table.insert(slots,f) end end
 assert(#slots==18 and board.scale<=1 and #UISpecialFrames==1)
 """
 w.execute(ui)
+minimap_ui="""
+Minimap=CreateFrame('Frame')
+function Minimap:GetWidth() return 160 end
+function Minimap:GetHeight() return 160 end
+function Minimap:GetCenter() return 100,100 end
+function Minimap:GetEffectiveScale() return .5 end
+function GetCursorPosition() return 100,50 end
+function api:RegisterForClicks(a,b) assert(a=='LeftButtonUp' and b=='RightButtonUp') end
+function api:SetHighlightTexture() end
+function api:ClearAllPoints() end
+local point=api.SetPoint
+function api:SetPoint(anchor,parent,other,x,y)
+    if parent==Minimap then self.x,self.y=x,y end
+    point(self,anchor,parent,other,x,y)
+end
+fire(nil,'PLAYER_LOGIN')
+mini=CraftsmensTerraceMinimapButton
+"""
+mini_vm=run('return 7','return true',True)
+mini_vm.execute(ui+minimap_ui+"""
+assert(mini.x<0 and mini.y<0)
+mini:OnEnter(); mini:OnLeave()
+mini:OnClick('LeftButton'); assert(not board.visible)
+mini:OnClick('LeftButton'); assert(board.visible)
+mini:OnClick('RightButton'); assert(not board.visible and report:find('Guild probe'))
+mini:OnDragStart(); mini:OnUpdate(); mini:OnDragStop()
+assert(not mini.OnUpdate and mini.x==85 and mini.y==0)
+""")
+pos=dict(mini_vm.globals().CraftsmensTerraceDB.minimap)
+mini_reload=run('return 7','return true',True,old={'minimap':pos})
+mini_reload.execute(ui+minimap_ui+"""
+assert(mini.x==85 and mini.y==0)
+cmd('minimap reset'); assert(mini.x<0 and mini.y<0)
+""")
+print('Minimap clicks, scaled drag, reload and reset passed')
 w.execute('buttons["Show Samples"]:OnClick()')
 w.execute("""
 assert(slots[1].qty.text=="500" and slots[1].tag.text=="Open" and slots[2].tag.text=="Open")

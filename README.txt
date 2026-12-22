@@ -1,6 +1,8 @@
 Craftsmen's Terrace 0.3.0a | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the local board. Esc closes it.
+Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
+Drag it around the rim. /cterrace minimap reset restores the default position.
 Drag the title, scroll each column with the wheel, hover to see related parts.
 New Order accepts plain text and a quantity from 1 to 9999. Click a card with
 either mouse button for its actions. One character can test both roles locally.

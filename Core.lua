@@ -1,11 +1,12 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.3a"
+local prefix, version = "CTerrace01", "0.3.4"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
 local db, registered, token, started, panel, box
 local sent, received, replies = 0, 0, 0
 local echoes, failed, guild, generation = 0, false, nil, 0
+local protocols={}
 local wire = ":1:"..version
 local last = "idle"
 local registration, verification, storage, persistence
@@ -68,8 +69,8 @@ local function networkStatus()
     if token then return "Checking..." end
     if net.data and replies>0 then
         local compatible=0
-        for _,v in pairs(peers) do if v:match("^0%.3%.2[abcdef]?$") or v:match("^0%.3%.3a?$") then compatible=compatible+1 end end
-        if compatible<replies then return "Compatible: "..compatible.."/"..replies end
+        for sender in pairs(peers) do if protocols[sender]=="5" then compatible=compatible+1 end end
+        return "B5 Compatible: "..compatible.."/"..replies
     end
     if replies>0 then return "Replies: "..replies end
     if incoming()>0 then return "Incoming only" end
@@ -118,7 +119,7 @@ local function report()
         "Guild probe = "..networkStatus().."   Self echoes = "..echoes.."   Protocol = 1",
         "Guild orders = "..role,
         "Board = "..(net.data and "Guild" or "Local").."   Sent = "..net.sent.."   Applied = "..net.received,
-        "B4 = "..(net.data and ("Guild key "..net.tag.."   Events = "..countKeys(net.data.journal)) or net.reason or "Waiting for login"),
+        "B5 = "..(net.data and ("Guild key "..net.tag.."   Events = "..countKeys(net.data.journal).."   Conflicts = "..net.conflicts) or net.reason or "Waiting for login"),
         catalogReport(),
         "SavedVariables = "..storage.."   Loads = "..db.loads,
         "Local test = "..tostring(db.test or "none").."   Persistence = "..persistence, last}
@@ -219,6 +220,8 @@ local function onMessage(msg,sender)
     if type(msg)~="string" or #msg>32 or type(sender)~="string" or sender=="" or not IsInGuild() then return end
     local kind,id,suffix = msg:match("^([QR])([PS]%d%d%d%d%d%d)(.*)$")
     if not kind then return end
+    local boardProtocol=suffix:match(":(%d+)$")
+    if kind=="R" and boardProtocol then suffix=suffix:gsub(":%d+$","") end
     local remote = suffix:match("^:1:(%d+%.%d+%.%d+%a?)$")
     if not remote and (suffix~="" or kind~="Q") then return end
     if isSelf(sender,kind,id) then
@@ -229,8 +232,9 @@ local function onMessage(msg,sender)
     if kind=="Q" then
         if recent[sender] and t-recent[sender].time<10 then return end
         recent[sender]={time=t,version=remote}
-        send("R"..id..(remote and wire or ""))
+        send("R"..id..(remote and (wire..":5") or ""))
     elseif id==token and t-started<10 and not peers[sender] then
+        protocols[sender]=boardProtocol
         peers[sender], replies = remote, replies+1
     else return end
     received=received+1
@@ -654,7 +658,7 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
         index,keys={},{}
         for _,o in ipairs(examples) do add(o.item,o.icon) end
         for _,o in ipairs(data.orders) do
-            if (data~=net.data or o.customer==UnitName("player")) and type(o.spellID)=="number" and o.spellID>0 then
+            if (data~=net.data or net.owns(o)) and type(o.spellID)=="number" and o.spellID>0 then
                 add(o.item,o.icon,nil,o.spellID)
             end
         end
@@ -886,7 +890,7 @@ end
 -- Work cards are disposable views. Only their constituent records enter SavedVariables.
 local function sameWork(a,b)
     return a.root==b.root and a.stage==b.stage and a.customer==b.customer
-        and a.crafter==b.crafter and itemKey(a)==itemKey(b) and a.terms==b.terms
+        and a.crafterGUID==b.crafterGUID and a.crafter==b.crafter and itemKey(a)==itemKey(b) and a.terms==b.terms
         and (a.partial~=false)==(b.partial~=false)
         and (not a.guild)==(not b.guild) and a.guildName==b.guildName and (not a.sample)==(not b.sample)
 end
@@ -922,11 +926,12 @@ local function moveQuantity(store,order,forward,amount,actor)
     return moved
 end
 
--- B4 replicates an event journal. Replay only the affected order on changes.
+-- B5 replicates an event journal. Replay only the affected order on changes.
 do
     local data,scope,me,guid
     local queue,packets,cooldown
     local serial,nextSend,nextCheck=0,0,0
+    local waiting,packetPrefix
     local function identity()
         if not registered then net.reason="Prefix unavailable" return end
         if not IsInGuild() then net.reason="No guild" return end
@@ -942,7 +947,7 @@ do
     local function enc(v)
         return (tostring(v or ""):gsub("[^A-Za-z0-9 %._%-]",function(c) return string.format("%%%02X",c:byte()) end))
     end
-    -- B4 sends ordinary spaces literally. Reserve escaped spaces in comments
+    -- B5 sends ordinary spaces literally. Reserve escaped spaces in comments
     -- for line breaks so older readers still display the complete text.
     local function encodeComment(text)
         return (enc(text):gsub("%%0A","%%20"))
@@ -975,6 +980,16 @@ do
         for i=1,#s do h=(h*131+s:byte(i))%2147483647 end
         return tostring(h)
     end
+    -- Two small rolling checksums for accidental divergence, not authentication.
+    local function checksum(body)
+        local a,b=0,7
+        for i=1,#body do
+            local n=body:byte(i)
+            a=(a*131+n)%2147483647
+            b=(b*257+n)%2147483629
+        end
+        return string.format("%08x%08x",a,b)
+    end
     local function emit(body,key)
         if not data or #body>46080 then return false end
         if key then
@@ -984,10 +999,10 @@ do
         end
         if #queue>=150 or (#queue>=100 and body:sub(1,1)=="V") then return false end
         serial=serial+1
-        queue[#queue+1]={body=body,key=key,pos=1,id=db.loads.."0"..serial,n=math.ceil(#body/180)}
+        queue[#queue+1]={body=body,key=key,pos=1,id=packetPrefix..serial,n=math.ceil(#body/168)}
         return true
     end
-    -- Optional B4 attestations. Only matching, recent observations in this
+    -- Optional B5 attestations. Only matching, recent observations in this
     -- session count. Persist the date for display, never the trust level.
     local evidence,ttl={},90
     local function advertise(root,subset)
@@ -1012,7 +1027,7 @@ do
             if meta and meta.active then
                 local seen=evidence[root] or {}
                 evidence[root]=seen
-                if sender==meta.owner then
+                if sender==meta.ownerGUID then
                     if at>=(seen.at or 0) then
                         seen.at=at
                         seen.match=f[i+1]==meta.check
@@ -1030,7 +1045,8 @@ do
     end
     function net.trust(o)
         if not data or o.sample or not o.root then return end
-        if o.customer==me and o.root:match("^([%w%-]+)%.")==guid then return "Your order" end
+        if data.versions[o.root] and data.versions[o.root].conflict then return "Conflict" end
+        if net.owns(o) then return "Your order" end
         local seen=evidence[o.root]
         local t=now()
         if seen and seen.match==false then return "Unverified" end
@@ -1121,12 +1137,23 @@ do
         end
         return rows,comments,previousReward
     end
-    function net.can(o,forward,actor)
+    function net.owns(o)
+        if o.customerGUID then return o.customerGUID==guid end
+        return o.customer==UnitName("player")
+    end
+    function net.assigned(o)
+        if o.crafterGUID then return o.crafterGUID==guid end
+        return o.crafter==UnitName("player")
+    end
+    function net.can(o,forward,actor,author)
         if not data or o.sample then return true end
-        actor=actor or me
-        if o.stage==1 then return forward or o.customer==actor end
-        if o.stage==2 then return o.crafter==actor end
-        if o.stage==3 then return (forward and o.customer==actor) or (not forward and o.crafter==actor) end
+        author=author or guid
+        local owner=o.customerGUID==author
+        -- Imported B2 assignments predate GUIDs. Bind on first action.
+        local worker=o.crafterGUID==author or (not o.crafterGUID and o.crafter==(actor or me))
+        if o.stage==1 then return forward or owner end
+        if o.stage==2 then return worker end
+        if o.stage==3 then return (forward and owner) or (not forward and worker) end
         return false
     end
     function net.valid(o)
@@ -1134,8 +1161,9 @@ do
         local meta=data.versions[o.root]
         return meta and meta.rev==o.rev and meta.active and scope==identity()
     end
-    -- A stream is append-only per origin. A gap must never advance its cursor.
-    local streams,history,results,repairs
+    -- Every login has its own sequence. Journal keys also identify the payload.
+    local history,results,claims,repair,sequence,session
+    local keys,digest,conflicts
     local function parse(body)
         local f=split(body)
         local source,seq,root=f[2],number(f[3],1,999999999),f[4]
@@ -1149,6 +1177,7 @@ do
             assert(root:match("^([%w%-]+)%.")==author)
             e.before=number(f[9],0,9999)
             e.rows,e.comments,e.previousReward=decodeRows(root,actor,f,10)
+            for _,row in ipairs(e.rows) do row.customerGUID=author end
             assert(#e.rows>0)
             if e.kind=="EDIT" then assert(#e.rows==1 and e.rows[1].stage==1) end
         else
@@ -1189,7 +1218,8 @@ do
     local function earlier(a,b)
         if a.at~=b.at then return a.at<b.at end
         if a.clock~=b.clock then return a.clock<b.clock end
-        return a.id<b.id
+        if a.id~=b.id then return a.id<b.id end
+        return a.check<b.check
     end
     local function edit(state,e)
         local draft=e.rows[1]
@@ -1238,7 +1268,7 @@ do
                     selected=row break
                 end
             end
-            if selected and net.can(selected,e.forward,e.actor) then
+            if selected and net.can(selected,e.forward,e.actor,e.author) then
                 local n=math.min(pick.qty,selected.qty)
                 if e.kind=="CANCEL" then n=selected.qty end
                 if selected.partial~=false or n==pick.qty then
@@ -1247,6 +1277,9 @@ do
                         -- Never attach a losing crafter's follow-up to a winner's
                         -- part, even when replay changes the numeric part IDs.
                         if part.stage~=1 then part.token=e.id.."."..i end
+                        if e.kind=="TAKE" or e.kind=="READY" or e.kind=="BACK" then
+                            part.crafterGUID=e.author
+                        elseif part.stage==1 then part.crafterGUID=nil end
                         total=total+n
                         moved=part
                     end
@@ -1258,6 +1291,20 @@ do
     local function replay(root,focus,restoring)
         local events=history[root]
         table.sort(events,earlier)
+        -- A rollback can produce two bodies for one legacy action. Keep
+        -- both for recovery but apply only the earliest deterministic variant.
+        local seen,unique={},{}
+        for _,e in ipairs(events) do
+            if not seen[e.id] then
+                seen[e.id]=true
+                unique[#unique+1]=e
+            elseif not conflicts[root] then
+                conflicts[root]=true
+                net.conflicts=net.conflicts+1
+                if not restoring then say("Conflicting order history. Check the balance before crafting.") end
+            end
+        end
+        events=unique
         local base
         for _,e in ipairs(events) do
             if e.kind=="CREATE" then base=e break end
@@ -1272,18 +1319,18 @@ do
         local changed
         for _,e in ipairs(events) do
             local n,moved
-            if e.kind=="EDIT" and e.actor==base.actor then
+            if e.kind=="EDIT" and e.author==base.author then
                 if edit(state,e) then comments=e.comments n=1 else n=0 end
             elseif e.stage then
                 n,moved=applyMove(state,e)
             end
             if e==focus then changed=moved end
-            if n and e.actor==me then
-                local old=results[e.id]
+            if n and e.author==guid then
+                local old=results[e.check]
                 if (old and old~=n) or (e==focus and n==0) then
                     say("Order #G"..root:match("(%d+)$").." reconciled. "..e.kind.." applied: "..n.." of "..(e.amount or 1)..". Check the board.")
                 end
-                results[e.id]=n
+                results[e.check]=n
             end
         end
         local active=false
@@ -1295,7 +1342,7 @@ do
         for i=#state.orders,1,-1 do
             local row=state.orders[i]
             if row.stage<=3 then active=true end
-            row.rev=#events
+            row.rev=#history[root]
             if restoring then data.orders[#data.orders+1]=row
             else table.insert(data.orders,1,row) end
         end
@@ -1303,35 +1350,35 @@ do
         for i,c in ipairs(comments) do notes[i]=copy(c) end
         data.comments[root]=#notes>0 and notes or nil
         local bodies={}
-        for i,event in ipairs(events) do bodies[i]=event.check end
+        for i,event in ipairs(history[root]) do bodies[i]=event.check end
         evidence[root]=nil
         if not active then data.verified[root]=nil end
-        data.versions[root]={owner=base.actor,rev=#events,active=active,
-            check=#events.."."..tag(table.concat(bodies,"\n"))}
+        data.versions[root]={owner=base.actor,ownerGUID=base.author,conflict=conflicts[root],rev=#history[root],active=active,
+            check=#history[root].."."..checksum(table.concat(bodies,"\n"))}
         return changed
     end
     local function index(e)
-        e.check=tag(e.body)
-        local stream=streams[e.source] or {cursor=0,high=0}
-        streams[e.source]=stream
-        stream[e.seq]=e
-        stream.high=math.max(stream.high,e.seq)
-        while stream[stream.cursor+1] do stream.cursor=stream.cursor+1 end
+        e.check=checksum(e.body)
+        if data.journal[e.check] then return false end
+        data.journal[e.check]=e.body
+        keys=nil
         local list=history[e.root] or {}
         history[e.root]=list
         list[#list+1]=e
+        return true
     end
     local function append(e,localEvent)
-        if data.journal[e.id] then return end
-        data.journal[e.id]=e.body
-        index(e)
+        if not index(e) then return end
         local changed=replay(e.root,localEvent and e)
         if localEvent then
-            emit(e.body,"E"..e.id)
+            if emit(e.body,"E"..e.id) and e.kind=="TAKE" then
+                claims[e.id]=math.huge
+                queue[#queue].claim=e.id
+            end
             advertise(e.root)
         else
             local meta=data.versions[e.root]
-            if meta and meta.owner==me then advertise(e.root) end
+            if meta and meta.ownerGUID==guid then advertise(e.root) end
             net.received=net.received+1
             if net.refresh then net.refresh(e.root) end
         end
@@ -1339,7 +1386,8 @@ do
     end
     local function record(root,kind,payload,quiet)
         local origin=data.origin
-        local seq=(streams[origin] and streams[origin].high or 0)+1
+        sequence=sequence+1
+        local seq=sequence
         local stamp,clock=now(),0
         for _,prev in ipairs(history[root] or {}) do
             if prev.at>stamp then stamp,clock=prev.at,prev.clock+1
@@ -1352,17 +1400,22 @@ do
             return
         end
         local e=parse(body)
-        if quiet then data.journal[e.id]=body index(e) return end
+        if quiet then index(e) return end
         return append(e,true)
     end
-    -- Advertise per-origin sequence ranges. Address repairs to one peer to
-    -- avoid a burst of identical responses from every replica.
+    -- Compare the entire content set, including archived events. Only
+    -- mismatching journals need paginated key exchange.
+    local function inventory()
+        if keys then return end
+        keys={}
+        for id in pairs(data.journal) do keys[#keys+1]=id end
+        table.sort(keys)
+        digest=checksum(table.concat(keys))
+    end
     local function manifest(hello)
-        local rows={hello and "H" or "M"}
-        for source,s in pairs(streams) do
-            rows[#rows+1]=source.."~"..s.high
-        end
-        emit(table.concat(rows,"~"),rows[1])
+        inventory()
+        local kind=hello and "H" or "M"
+        emit(kind.."~"..#keys.."~"..digest,kind)
         advertise()
     end
     function net.sync()
@@ -1371,10 +1424,15 @@ do
     local function restore()
         evidence={}
         data.verified=data.verified or {}
-        streams,history,results,repairs={},{},{},{}
+        history,results,claims,repair,sequence={},{},{},nil,0
+        keys,conflicts,net.conflicts=nil,{},0
+        session=tostring(now())..string.format("%06d%06d",math.random(0,999999),math.random(0,999999))
+        waiting={}
+        local tick=math.floor(GetTime()*1000)%100000
+        session=session..string.format("%05d",tick)
+        packetPrefix=tag(session)
+        data.origin=guid.."-"..session
         if not data.journal then
-            -- A fresh install must not reuse the old installation's event IDs.
-            data.origin=guid.."-"..now()..math.random(1000,9999)
             -- Only import the customer's own live B2 records. A stale cached
             -- copy must never resurrect an order cancelled before upgrade.
             data.journal={}
@@ -1385,7 +1443,19 @@ do
                 end
             end
         else
-            for _,body in pairs(data.journal) do index(parse(body)) end
+            local old=data.journal
+            local imported={}
+            for _,body in pairs(old) do
+                local ok,e=pcall(parse,body)
+                if ok then imported[#imported+1]=e
+                else
+                    data.invalid=data.invalid or {}
+                    data.invalid[#data.invalid+1]=body
+                    say("Unreadable event saved separately. Check guild sync.")
+                end
+            end
+            data.journal={}
+            for _,e in ipairs(imported) do index(e) end
         end
         data.orders,data.comments,data.versions={},{},{}
         for root in pairs(history) do replay(root,nil,true) end
@@ -1395,12 +1465,25 @@ do
             return earlier(y[#y],x[#x])
         end)
     end
+    function net.newRoot(serialNumber)
+        return guid.."."..session.."."..serialNumber
+    end
+    function net.pending(o)
+        if not data or o.sample or o.stage~=2 then return false end
+        for _,part in ipairs(o.parts or {o}) do
+            local id=part.token and part.token:match("^(.+)%.%d+$")
+            if claims[id] and GetTime()<claims[id] then return true end
+        end
+        return false
+    end
     function net.publish(store,o,before,previousReward)
-        if store~=data or not o or o.sample or o.customer~=me then return end
+        if store~=data or not o or o.sample or not net.owns(o) then return end
         record(o.root,before and "EDIT" or "CREATE",snapshot(o.root,o,before,previousReward))
     end
     function net.move(store,o,forward,n)
         if store~=data then return moveQuantity(store,o,forward,n) end
+        if forward and o.stage==1 and #queue>=150 then say("Guild queue full. Try again shortly.") return end
+        if forward and net.pending(o) then say("Claim pending. Wait for Provisional before marking Ready.") return end
         if not net.valid(o) or not net.can(o,forward) or not n or n<1 or n>o.qty
             or n%1~=0 or (o.partial==false and n~=o.qty) then return end
         local kinds=forward and {"TAKE","READY","COMPLETE"} or {"CANCEL","RELEASE","BACK"}
@@ -1414,61 +1497,96 @@ do
         end
         return record(o.root,kinds[o.stage],table.concat(picks,"~"))
     end
-    local function requestMissing(peer,source,high)
-        local s=streams[source]
-        local first=(s and s.cursor or 0)+1
-        if first>high then return end
-        local last=math.min(high,first+23)
-        for i=first+1,last do
-            if s and s[i] then last=i-1 break end
-        end
-        local key="G"..source
-        local pending=repairs[source]
-        if pending and pending.expires>GetTime() then
-            if pending.peer==peer then pending.high=math.max(high,pending.high) end
-            return
-        end
-        if emit(table.concat({"G",enc(peer),source,first,last},"~"),key) then
-            repairs[source]={peer=peer,first=first,last=last,high=high,expires=GetTime()+30}
+    local function requestPage(peer,start)
+        if emit("G~"..peer.."~"..start,"G") then
+            repair={peer=peer,start=start,expires=GetTime()+30}
         end
     end
-    local function dispatch(sender,body)
+    -- Hold different inventories heard during a repair, so one login
+    -- can recover changes from multiple otherwise disconnected replicas.
+    local function nextRepair()
+        if repair and repair.expires>=GetTime() then return end
+        repair=nil
+        while #waiting>0 do
+            local offer=table.remove(waiting,1)
+            inventory()
+            if offer.digest~=digest then
+                requestPage(offer.peer,1)
+                return
+            end
+        end
+    end
+    local function dispatch(sender,peer,body)
         local f=split(body)
         local kind=f[1]
         if kind=="V" and #f>=4 and #f%2==0 then
-            observe(sender,f)
+            observe(peer,f)
         elseif kind=="E" or kind=="R" then
             local e=parse("E"..body:sub(2))
-            if kind=="E" and e.actor~=sender then return end
-            local pending=repairs[e.source]
-            if kind=="R" and (not pending or pending.peer~=sender or
-                e.seq<pending.first or e.seq>pending.last or pending.expires<GetTime()) then return end
-            if (e.author==guid)~=(e.actor==me) then return end
+            if kind=="E" then
+                if e.actor~=sender or e.author~=peer then return end
+            else
+                local id=checksum(e.body)
+                if not repair or repair.peer~=peer or not repair.missing or
+                    not repair.missing[id] or repair.expires<GetTime() then return end
+                repair.missing[id]=nil
+                repair.expires=GetTime()+30
+            end
             append(e,false)
-            local s=streams[e.source]
-            if pending and s.cursor>=pending.last then
-                repairs[e.source]=nil
-                requestMissing(pending.peer,e.source,math.max(s.high,pending.high))
-            elseif s.cursor<s.high then requestMissing(sender,e.source,s.high) end
-        elseif (kind=="M" or kind=="H") and #f%2==1 then
-            for i=2,#f,2 do
-                local source=f[i]
-                assert(#source<=60 and source:match("^[A-Za-z0-9%-]+$"))
-                requestMissing(sender,source,number(f[i+1],1,999999999))
+            if kind=="R" and not next(repair.missing) then
+                local after=repair.after
+                repair=nil
+                if after then requestPage(peer,after) end
+            end
+        elseif (kind=="M" or kind=="H") and #f==3 then
+            inventory()
+            local count=number(f[2],0,99999999)
+            if count>0 and digest~=f[3] and #waiting<100 then
+                local known=repair and repair.peer==peer and repair.expires>=GetTime()
+                for _,offer in ipairs(waiting) do
+                    if offer.digest==f[3] or offer.peer==peer then known=true break end
+                end
+                if not known then waiting[#waiting+1]={peer=peer,digest=f[3]} end
+                nextRepair()
             end
             if kind=="H" and (not cooldown.hello or cooldown.hello<GetTime()) then
                 cooldown.hello=GetTime()+2
                 manifest(false)
             end
-        elseif kind=="G" and #f==5 and dec(f[2],64)==me then
-            local s=streams[f[3]]
-            if not s then return end
-            local first=number(f[4],1,s.high)
-            local last=number(f[5],first,first+23)
+        elseif kind=="G" and #f==3 and f[2]==guid then
+            inventory()
+            local start=number(f[3],1,#keys)
+            local last=math.min(#keys,start+23)
+            local page={"K",start,last<#keys and 1 or 0}
+            for i=start,last do page[#page+1]=keys[i] end
+            emit(table.concat(page,"~"),"K"..start)
+        elseif kind=="K" and #f>=4 and #f<=27 and repair and not repair.missing
+            and repair.peer==peer and repair.expires>=GetTime() and tonumber(f[2])==repair.start then
+            local want={"D",peer}
+            local missing={}
+            for i=4,#f do
+                local id=f[i]
+                assert(#id==16 and id:match("^%x+$"))
+                if not data.journal[id] then
+                    want[#want+1]=id
+                    missing[id]=true
+                end
+            end
+            local after=f[3]=="1" and repair.start+#f-3 or nil
+            if #want>2 and emit(table.concat(want,"~"),"D") then
+                repair.missing,repair.after,repair.expires=missing,after,GetTime()+30
+            else
+                repair=nil
+                if after then requestPage(peer,after) end
+            end
+        elseif kind=="D" and f[2]==guid and #f<=26 then
             local roots={}
-            for i=first,last do
-                local e=s[i]
-                if e then emit("R"..e.body:sub(2),"R"..e.id) roots[e.root]=true end
+            for i=3,#f do
+                local entry=data.journal[f[i]]
+                if entry then
+                    emit("R"..entry:sub(2),"R"..f[i])
+                    roots[entry:match("^E~[^~]+~%d+~([^~]+)")]=true
+                end
             end
             advertise(nil,roots)
         end
@@ -1509,12 +1627,12 @@ do
     function net.receive(msg,sender)
         if not data or type(sender)~="string" or #msg>250 or scope~=identity() then return end
         local name=sender:match("^([^%s%-|%c]+)")
-        if not name or name==me or #name>64 then return end
-        local group,id,i,n,chunk=msg:match("^B4:(%d+):(%d+):(%d+):(%d+):(.+)$")
-        if group~=net.tag or #id>20 or #chunk>180 then return end
+        if not name or #name>64 then return end
+        local group,peer,id,i,n,chunk=msg:match("^B5:(%d+):([%w%-]+):(%d+):(%d+):(%d+):(.+)$")
+        if group~=net.tag or peer==guid or #peer>32 or #id>20 or #chunk>168 then return end
         i,n=tonumber(i),tonumber(n)
-        if n>256 or i<1 or i>n then return end
-        local key=sender..":"..id
+        if n>275 or i<1 or i>n then return end
+        local key=sender..":"..peer..":"..id
         local p=packets[key]
         if not p then
             if countKeys(packets)>=64 then return end
@@ -1526,7 +1644,7 @@ do
         p.count=p.count+1
         if p.count==p.n then
             packets[key]=nil
-            local ok=pcall(dispatch,name,table.concat(p.parts))
+            local ok=pcall(dispatch,name,peer,table.concat(p.parts))
             if not ok then last="Board: invalid packet" end
         end
     end
@@ -1546,16 +1664,21 @@ do
             nextCheck=t+60+math.random(0,10)
             manifest()
         end
+        if #waiting>0 then nextRepair() end
+        for id,c in pairs(claims) do if t>=c then claims[id]=nil end end
         for key,p in pairs(packets) do if t>p.expires then packets[key]=nil end end
         local q=queue[1]
         if not q or t<nextSend then return end
-        local header=table.concat({"B4",net.tag,q.id,q.pos,q.n,""},":")
-        local chunk=q.body:sub(1+(q.pos-1)*180,q.pos*180)
+        local header=table.concat({"B5",net.tag,guid,q.id,q.pos,q.n,""},":")
+        local chunk=q.body:sub(1+(q.pos-1)*168,q.pos*168)
         if send(header..chunk) then
             net.sent=net.sent+1
             nextSend=t+.18
             q.pos=q.pos+1
-            if q.pos>q.n then table.remove(queue,1) end
+            if q.pos>q.n then
+                if q.claim then claims[q.claim]=t+2 end
+                table.remove(queue,1)
+            end
         else nextSend=t+2 end
     end)
 end
@@ -1668,11 +1791,12 @@ local function quantityDialog(w,data,examples,refresh)
     textAt(caution,"GameFontHighlightSmall",12,127,342,"CENTER"):SetText("Check the remaining quantity before crafting.")
     local pending
     local function commit(o,first,n,confirmed)
-        if not confirmed and first and o.stage==1 and net.trust(o)=="Unverified" then
+        local trust=net.trust(o)
+        if not confirmed and first and o.stage==1 and (trust=="Unverified" or trust=="Conflict") then
             pending={order=o,n=n}
             mask.root=o.root
             summary:SetText(o.customer.."   •   "..n.." × "..o.item)
-            checked:SetText(net.lastCheck(o))
+            checked:SetText(trust=="Conflict" and "Conflicting history. Confirm the quantity with the customer." or net.lastCheck(o))
             input:ClearFocus()
             f:Hide()
             caution:Show()
@@ -1713,6 +1837,7 @@ local function quantityDialog(w,data,examples,refresh)
     end)
     mask:Hide()
     local function request(o,first,selected)
+        if first and net.pending(o) then say("Claim pending. Wait for Provisional before marking Ready.") return end
         if not net.valid(o) or not net.can(o,first) then say("Order changed or action not allowed.") return end
         if selected or o.qty==1 or o.partial==false or (o.stage==1 and not first) then
             commit(o,first,selected or o.qty)
@@ -1736,7 +1861,7 @@ end
 local function mergeTarget(orders,draft)
     local key,best=itemKey(draft)
     for _,o in ipairs(orders) do
-        if o.stage==1 and not o.sample and o.customer==draft.customer
+        if o.stage==1 and not o.sample and (o.customerGUID and net.owns(o) or not o.customerGUID and o.customer==draft.customer)
             and sameRate(o,draft) and (o.reward or 0)+(draft.reward or 0)<=maxReward
             and (not o.guild)==(not draft.guild) and o.guildName==draft.guildName
             and (itemKey(o)==key or (not o.itemID and not o.spellID and o.item:lower()==draft.item:lower()))
@@ -2135,7 +2260,7 @@ local function orderDialog(w,data,refresh,examples,request)
             elseif not o then
                 data.serial=data.serial+1
                 local id=string.format("L%04d",data.serial)
-                if data==net.data then id=UnitGUID("player").."."..now().."."..data.serial end
+                if data==net.data then id=net.newRoot(data.serial) end
                 o={id=id,root=id,customer=UnitName("player"),posted=now(),stage=1}
                 table.insert(data.orders,1,o)
             elseif o.item:lower()~=item:lower() or (not o.guild)~=(not draft.guild) then
@@ -2261,8 +2386,9 @@ local function groupRows(col,changed)
         table.insert(g.members,o)
         g.qty=g.qty+o.qty
         g.reward=(g.reward or 0)+(o.reward or 0)
-        if not g.customers[o.customer] then
-            g.customers[o.customer]=true
+        local customer=o.customerGUID or o.customer
+        if not g.customers[customer] then
+            g.customers[customer]=true
             g.count=g.count+1
         end
         if o==changed then col.expanded[key]=true end
@@ -2441,6 +2567,7 @@ local function createBoard()
             GameTooltip:AddDoubleLine("Order history",trust)
             GameTooltip:AddLine(net.lastCheck(o),1,.82,.4)
         end
+        if net.pending(o) then GameTooltip:AddLine("Pending: wait before crafting.",1,.6,.15) end
         if net.data and not o.sample and o.stage>=2 then
             GameTooltip:AddLine("Concurrent claims can change this quantity after sync.",1,.78,.2,true)
         end
@@ -2501,10 +2628,10 @@ local function createBoard()
                 c.phase:SetText(duration(phaseTime(o,o.stage,stamp)))
                 local trust=o.stage==1 and net.trust(o)
                 if trust then
-                    local color=trust=="Your order" and "8cd1ff" or trust=="Verified" and "55ff88" or trust=="Replicated" and "ffdd55" or "ff9933"
+                    local color=trust=="Conflict" and "ff5555" or trust=="Your order" and "8cd1ff" or trust=="Verified" and "55ff88" or trust=="Replicated" and "ffdd55" or "ff9933"
                     c.tag:SetText("|cff"..color..trust.."|r")
                 else
-                    c.tag:SetText((net.data and not o.sample and o.stage==2) and "Provisional" or (o.parts and (#o.parts.." parts") or B.columns[o.stage]))
+                    c.tag:SetText((net.data and not o.sample and o.stage==2) and (net.pending(o) and "Pending" or "Provisional") or (o.parts and (#o.parts.." parts") or B.columns[o.stage]))
                 end
             end
         end
@@ -2691,7 +2818,7 @@ local function createBoard()
         local function include(o)
             summarize(totals,o)
             local col=columns[o.stage]
-            if col and (not data.mine or o.customer==UnitName("player") or o.crafter==UnitName("player")) then
+            if col and (not data.mine or net.owns(o) or net.assigned(o)) then
                 table.insert(o.guild and col.items or personal[col],o)
             end
         end
@@ -2768,7 +2895,7 @@ local function command(cmd)
     elseif cmd == "sync" then net.sync() probe("S")
     elseif cmd == "users" then
         say("Last probe: "..networkStatus())
-        for name,v in pairs(peers) do say(name.."  v"..v) end
+        for name,v in pairs(peers) do say(name.."  v"..v.."  "..(protocols[name] and ("B"..protocols[name]) or "legacy")) end
         incoming(true)
     elseif cmd == "test" then
         db.test = "OPEN x1 #"..time().."-"..db.loads
@@ -2908,7 +3035,7 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         if event=="PLAYER_LOGIN" then setupMinimap() scanBags(false) reviewCatalog() end
     elseif event == "PLAYER_LOGOUT" then report()
     elseif event=="CHAT_MSG_ADDON" and first==prefix and channel=="GUILD" then
-        if type(msg)=="string" and msg:sub(1,3)=="B4:" then net.receive(msg,sender)
+        if type(msg)=="string" and msg:sub(1,3)=="B5:" then net.receive(msg,sender)
         else onMessage(msg,sender) end
     end
 end)

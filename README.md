@@ -1,8 +1,8 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.3a** shares new orders and comments automatically over GUILD.
-Compatible with 0.3.2 over B4. Check for **Guild orders** in the board header.
+Version **0.3.4** shares new orders and comments automatically over GUILD.
+Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Install
 
@@ -29,7 +29,7 @@ the comment to arrange materials and a meeting. Uncached items may require
 dragging an item from your bags or waiting for client data.
 
 **Merge with existing order** adds quantity to a matching Open card and
-preserves its timer. A scroll marks cards with comments. Comments support up to 120 characters. Enter adds a line and the mouse wheel scrolls longer notes. Older B4 clients display line breaks as spaces. Browse comments with
+preserves its timer. A scroll marks cards with comments. Comments support up to 120 characters. Enter adds a line and the mouse wheel scrolls longer notes. Browse comments with
 the arrows in order details. Matching comments share their first timestamp
 and summed quantity. Edit or Duplicate uses the selected comment.
 In Progress and Ready each show one card for compatible
@@ -112,29 +112,37 @@ retains the last customer match time. Your own Open cards show Your order and
 skip this warning. Ownership does not indicate successful delivery.
 Unverified orders require Take Anyway before claiming, including by drag.
 A conflicting customer report blocks trust until a match or a new revision.
-Older B4 clients exchange orders but do not send these reports. No guild
-notes, messages of the day or guild information are modified.
+A red Conflict marks conflicting legacy actions. Check with the customer.
+No guild notes, messages of the day or guild information are modified.
 
-**Upgrade together.** Discovery still sees older clients, but the B4 board
-supports 0.3.2 through 0.3.3a. Each customer imports their own active 0.3.0c orders once.
+**Upgrade together.** Discovery sees older clients. B5 exchanges orders only
+with B5 clients and rebuilds the local index from saved B4 events. Each customer imports their own active 0.3.0c orders once.
 Other players receive those orders when a copy becomes available. Old local
 orders and samples stay private. The previous guild data is retained locally.
 
-**Provisional** means another crafter may have claimed the same units.
+**Pending** holds Mark as Ready until two seconds after the local send succeeds.
+The crafter may still release the claim. **Provisional** means another crafter may have claimed the same units.
 Clients replay events by server time, logical counter and event ID. For 100
 units, claims of 70 then 50 settle at 70 and 30 if partial work is allowed.
 Check chat for adjustments and verify the balance before crafting or trading.
 A late event may change even a Ready or confirmed quantity.
 
 Events are broadcast as they happen. On login and every 60–70 seconds,
-clients compare sequence numbers and retrieve missing events from peers.
+clients compare checksums of their sorted event sets and fetch missing bodies
+by content key in pages of 24. A new session ID isolates changes made after
+restoring a backup. For two legacy versions of one action on the same order,
+both bodies survive. Only the first in server time, logical clock, ID and
+checksum order affects the balance. Different orders remain separate.
+Diagnostics counts affected orders. The deterministic choice may differ
+from the customer's intent. Confirm the balance before crafting.
 Use `/cterrace sync` for an early check. If nobody online has a copy,
 the missing history must wait for a replica to return.
 
 **Privacy and trust.** Each character stores the full guild journal, including
 old comments and closed orders. New guildmates can recover that history.
 There is no automatic pruning. Relayed authorship depends on trusted clients.
-Character names must be unique within a guild. The officer flag is checked
+GUIDs identify customers and crafters. Only imported B2 assignments without a
+GUID use names until the first action. The officer flag is checked
 by the publishing addon.
 
 For an offline test, disable **My Orders**. Post 30 Healing Potions and wait
@@ -148,10 +156,10 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.3a for the test.
+not a live roster. Both players should install 0.3.4 for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
-and addon version. Legacy unversioned requests still get a legacy response.
+and addon version. B5 replies append the board protocol number. Legacy unversioned requests still get a legacy response.
 Only matching versioned replies count as peers. A successful send or a self
 echo alone does not confirm delivery to another player.
 

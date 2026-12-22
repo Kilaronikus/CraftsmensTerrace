@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Craftsmen's Terrace
-## Version: 0.3.3a
+## Version: 0.3.4
 ## Notes: Peer-to-peer guild orders, offline fulfillment and automatic recovery
 ## SavedVariables: CraftsmensTerraceDB
 Core.lua

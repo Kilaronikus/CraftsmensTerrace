@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.3a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.4','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.3a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.4','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.3a'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.4'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -114,9 +114,9 @@ deliver(b,q.replace(':1:',':2:'),'Alice')
 assert len(b.out)==1
 deliver(b,q,'Alice')
 deliver(b,q,'Alice')
-assert len(b.out)==2 and b.out[2]=='R'+q[1:]
+assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
 b.cmd('users')
-assert 'Alice-Forever  v0.3.3a (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.4 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.3a' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.4' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -923,6 +923,9 @@ def guild_client(player, saved=None, closed=False, realm='Forever', server='123'
         fields[3]:SetText(text or "")
         buttons["Create Order"]:OnClick()
     end
+    function settle()
+        for i=1,20 do clock=clock+.25; networkTick(nil,.25) end
+    end
     function act(i,key,n)
         slots[i]:OnMouseUp("LeftButton")
         if n then fields[2]:SetText(tostring(n)) end
@@ -1016,7 +1019,7 @@ saved=snapshot(other.globals().CraftsmensTerraceDB)
 saved['guildBoards'][old_key]=saved['guildBoards'].pop(new_key)
 restored=guild_client("Other",saved,realm="NamedRealm",server="8888",closed=True)
 restored.execute('assert(#ledger().orders==2); guild=""; fire(nil,"PLAYER_GUILD_UPDATE"); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Waiting for guild name"))')
-restored.execute('guild="Terrace"; step(4); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B4 = Guild key") and #ledger().orders==2)')
+restored.execute('guild="Terrace"; step(4); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B5 = Guild key") and #ledger().orders==2)')
 print("Legacy board migration, delayed guild name and diagnostics passed")
 
 # A disconnected owner, two isolated crafters and a new peer with no history.
@@ -1025,8 +1028,8 @@ a=guild_client("Sarinn")
 b=guild_client("Arthur")
 owner.execute('create(100,"urgent")')
 pump([owner,a,b])
-a.execute('stamp=100100; act(1,"Take Order",70); buttons["Take Anyway"]:OnClick(); act(7,"Mark as Ready",70)')
-b.execute('stamp=100101; act(1,"Take Order",50); buttons["Take Anyway"]:OnClick(); act(7,"Mark as Ready",50)')
+a.execute('stamp=100100; act(1,"Take Order",70); buttons["Take Anyway"]:OnClick(); settle(); act(7,"Mark as Ready",70)')
+b.execute('stamp=100101; act(1,"Take Order",50); buttons["Take Anyway"]:OnClick(); settle(); act(7,"Mark as Ready",50)')
 pump([a])
 pump([b])
 pump([a,b],320)
@@ -1060,7 +1063,7 @@ a=guild_client("Sarinn")
 b=guild_client("Arthur")
 owner.execute('create(30); act(1,"Edit"); fields[2]:SetText("40"); buttons["Save"]:OnClick()')
 pump([owner,a,b])
-a.execute('assert(slots[1].order.qty==40); act(1,"Take Order",15); act(7,"Mark as Ready",15)')
+a.execute('assert(slots[1].order.qty==40); act(1,"Take Order",15); settle(); act(7,"Mark as Ready",15)')
 events=[]
 pump([a,b],12,lambda src,dst,msg: dst=="Arthur" and src=="Sarinn" and not events.append(msg))
 assert len(events)>=2
@@ -1116,7 +1119,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.3a","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.3.4","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1151,7 +1154,7 @@ assert(slots[7].order.reward==3401 and slots[1].order.reward==6804)
 act(1,"Take Order",1)
 assert(buttons["Take Anyway"].parent.visible); buttons["Take Anyway"]:OnClick()
 assert(slots[7].order.reward==6803 and slots[1].order.reward==3402)
-act(7,"Mark as Ready",1)
+settle(); act(7,"Mark as Ready",1)
 assert(slots[13].order.reward==3401 and slots[7].order.reward==3402)
 act(7,"Release Order",1)
 assert(slots[1].order.reward==6804)
@@ -1466,20 +1469,19 @@ worker.execute('assert(slots[1].order.reward==50000 and not buttons["Take Anyway
 trust(worker,"Verified")
 print("Dropped price edit, conflicting customer evidence and recovery passed")
 
-# A rollback reuses the event ID, root and sequence but changes the contents.
+# A restored backup starts an independent session even in the same second.
 owner,worker=guild_client("Daelus"),guild_client("Sarinn")
 backup=snapshot(owner.globals().CraftsmensTerraceDB)
 owner.execute('create(20)')
 pump([owner,worker])
-trust(worker,"Verified")
 restored=guild_client("Daelus",backup)
 restored.execute('create(50); clock=8; stamp=100008; cmd("sync")')
-pump([restored,worker])
-assert set(restored.globals().ledger().journal.keys())==set(worker.globals().ledger().journal.keys())
-assert restored.globals().slots[1].order.root==worker.globals().slots[1].order.root
-trust(worker,"Unverified")
-worker.execute('assert(slots[1].order.qty==20); act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible)')
-print("Conflicting content under identical root, event ID and count detected")
+assert restored.globals().ledger().origin!=owner.globals().ledger().origin
+pump([restored,worker],120)
+for vm in (worker,restored):
+    vm.execute('assert(#ledger().orders==2 and ledger().orders[1].qty+ledger().orders[2].qty==70)')
+assert snapshot(worker.globals().ledger().journal)==snapshot(restored.globals().ledger().journal)
+print("Restored session keeps both orders and converges passed")
 
 # Ownership does not require an echo from another client.
 owner=guild_client("Sarinn")
@@ -1496,3 +1498,107 @@ trust(owner,"Your order")
 owner.execute('act(1,"Take Order",7); assert(not buttons["Take Anyway"].parent.visible and slots[7].order.qty==7 and slots[1].order.qty==10)')
 trust(owner,"Your order")
 print("Own order label, reload, peer verification, expiry and partial self-claim passed")
+
+# Old B4 sequence keys can collide. Two bodies for one action must never
+# both affect the balance. Separate roots with one sequence both survive.
+def legacy_journal(actor, bodies):
+    guid='Player-123-'+actor
+    old=dict(serial=2,origin=guid+'-777',journal={str(i):v for i,v in enumerate(bodies)})
+    return guild_client(actor,{'guildBoards':{'Forever/Terrace/'+guid:old}})
+
+def old_order(qty,serial=1):
+    return f"E~Player-123-Daelus-777~1~Player-123-Daelus.99900.{serial}~Daelus~99900~0~CREATE~0~P~~1~{qty}~99900~~~~~0~1~929~~~Healing Potion~base~T~0~0"
+a=legacy_journal("Daelus",[old_order(20)])
+b=legacy_journal("Sarinn",[old_order(50)])
+pump([a,b],90)
+for vm in (a,b):
+    vm.execute('assert(#ledger().orders==1 and (slots[1].order.qty==20 or slots[1].order.qty==50)); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Conflicts = 1"))')
+trust(a,"Conflict")
+trust(b,"Conflict")
+assert a.globals().slots[1].order.qty==b.globals().slots[1].order.qty
+assert len(list(a.globals().ledger().journal.keys()))==2
+assert snapshot(a.globals().ledger().journal)==snapshot(b.globals().ledger().journal)
+a=guild_client("Daelus",snapshot(a.globals().CraftsmensTerraceDB))
+assert a.globals().slots[1].order.qty==b.globals().slots[1].order.qty
+c=legacy_journal("Jaina",[old_order(10,2)])
+pump([a,c],90)
+assert snapshot(a.globals().ledger().journal)==snapshot(c.globals().ledger().journal)
+assert len(c.globals().ledger().orders)==2
+print("Legacy journal conflict, duplicate sequence, replay and reload passed")
+
+# A same-name character on another server cannot edit or complete an order.
+a=guild_client("Twin",server="123")
+b=guild_client("Twin",server="456")
+a.execute("create(10)")
+pump([a,b])
+trust(a,"Your order")
+trust(b,"Verified")
+b.execute('act(1,"Cancel Order"); buttons["Cancel Order"]:OnClick(); assert(slots[1].order.qty==10); act(1,"Take Order",4); board:OnUpdate(); assert(slots[7].tag.text=="Pending"); act(7,"Mark as Ready",4); assert(not slots[13].visible)')
+pump([a,b])
+a.execute('act(7,"Mark as Ready",4); assert(not slots[13].visible)')
+b.execute('act(7,"Mark as Ready",4); assert(slots[13].order.qty==4)')
+pump([a,b])
+b.execute('act(13,"Confirm Receipt",4); assert(slots[13].order.qty==4)')
+a.execute('act(13,"Confirm Receipt",4); assert(not slots[13].visible)')
+pump([a,b])
+assert snapshot(a.globals().ledger().journal)==snapshot(b.globals().ledger().journal)
+print("Same-name GUID ownership, pending window, crafter and customer rights passed")
+
+# Probe compatibility is negotiated independently from the version label.
+vm=guild_client("Probe",closed=True)
+g=vm.globals()
+g.cmd("ping")
+q=next(v for v in g.out.values() if v.startswith("QP"))
+deliver(g,"R"+q[1:].replace("0.3.4","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.3.4","0.9.1")+":5","Future")
+g.timer()
+vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
+print("Explicit board compatibility independent of release label passed")
+
+# Isolated replicas contribute different changes during the same login.
+owners=[guild_client("Owner"+str(i)) for i in range(4)]
+for i,v in enumerate(owners):
+    v.execute("create("+str(i+1)+")")
+observer=guild_client("Observer")
+pump(owners+[observer],150,lambda src,dst,msg: ":E~" in msg)
+observer.execute('assert(#ledger().orders==4)')
+print("Four disjoint sources recovered during one login passed")
+
+owner,worker=guild_client("Daelus"),guild_client("Sarinn")
+owner.execute("create(1)")
+pump([owner,worker])
+worker.execute('sendCode=10; act(1,"Take Order",1); settle(); act(7,"Mark as Ready",1); assert(not slots[13].visible); sendCode=0')
+pump([worker,owner])
+worker.execute('act(7,"Mark as Ready",1); assert(slots[13].order.qty==1)')
+print("Failed send keeps local claim pending until transmission and grace period passed")
+
+# The real request/response path advertises the wire revision even if
+# requests still use discovery protocol 1 for older clients.
+a,b=guild_client("Foo"),guild_client("Bar")
+a.execute('cmd("ping")')
+pump([a,b])
+a.execute('timer(); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B5 Compatible: 1/1"))')
+print("B5 peer negotiation over GUILD passed")
+
+def stress():
+    clients=[guild_client("User"+str(i),closed=i>20) for i in range(100)]
+    clients[0].execute("create(100)")
+    pump(clients,50)
+    for vm in clients:
+        vm.execute('assert(#ledger().orders==1 and ledger().orders[1].qty==100)')
+    for vm in clients[1:21]:
+        vm.execute('act(1,"Take Order",10)')
+    # Ten listeners miss every claim, and must recover via the periodic check.
+    pump(clients,48,lambda src,dst,msg: int(dst[4:])>=90)
+    for vm in clients[90:]:
+        vm.execute('assert(#ledger().orders==1)')
+    pump(clients,630)
+    expected=snapshot(clients[0].globals().ledger().journal)
+    assert len(expected)==21
+    for vm in clients:
+        assert snapshot(vm.globals().ledger().journal)==expected
+        vm.execute('local total=0; for _,o in ipairs(ledger().orders) do assert(o.stage==2); total=total+o.qty end; assert(total==100 and #ledger().orders==10)')
+    print("100 clients, 20 concurrent claims, 10 disconnected listeners, 100 units and identical journals passed")
+
+if __name__=="__main__":
+    stress()

@@ -31,6 +31,8 @@ cards, then click or drag individual cards. Samples stay separate.
 Hover over an order to check its total and the quantities in each stage.
 Open professions and the bank to build a persistent local catalog. Clear
 profession filters to index more recipes. /cterrace catalog shows scan counts.
+Quest, account-bound and bind-on-pickup items are excluded. Items that bind
+on equip or use remain eligible, as do enchantments. Older orders are kept.
 Type any part of a name. Scroll or use Up/Down, then Enter to select a match.
 Hover to inspect items. The list shows six matches at a time.
 You can also drag a bag item or enter an exact name the client can resolve.

@@ -95,7 +95,11 @@ local function countKeys(t)
 end
 local function catalogReport()
     local guid=UnitGUID and UnitGUID("player")
-    return "Catalog = "..countKeys(catalog).."   Learned = "..countKeys(db.learnedRecipes[guid])..
+    local available=0
+    for _,entry in pairs(catalog) do
+        if entry.orderable or entry.spellID then available=available+1 end
+    end
+    return "Catalog = "..available.."   Learned = "..countKeys(db.learnedRecipes[guid])..
         "   Scan = "..(scanStatus or "idle")
 end
 local function report()
@@ -408,15 +412,27 @@ local function transition(o,primary,stamp)
     end
 end
 
+-- Check the item template, not whether one particular copy has been equipped.
+local blockedItem="This item cannot be supplied to another player."
+local function itemDetails(value)
+    local info=(C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if not info then return end
+    local ok,title,link,_,_,_,_,_,_,_,icon,_,classID,_,bind=pcall(info,value)
+    if not ok or not title or not classID or not bind then return end
+    local types=Enum and Enum.ItemBind or {}
+    local classes=Enum and Enum.ItemClass or {}
+    local allowed=classID~=(classes.Questitem or 12) and
+        (bind==(types.None or 0) or bind==(types.OnEquip or 2) or bind==(types.OnUse or 3))
+    return title,link,icon,allowed
+end
+
 -- A free-text order from an earlier version is not evidence of an item.
 local function clientEntry(text)
-    local info=(C_Item and C_Item.GetItemInfo) or GetItemInfo
-    if info then
-        local ok,title,link,_,_,_,_,_,_,_,icon=pcall(info,text)
-        local id=ok and type(link)=="string" and tonumber(link:match("item:(%d+)"))
-        if id and id>0 and title and title:lower()==text:lower() then
-            return {title=title,id=id,icon=icon}
-        end
+    local title,link,icon,allowed=itemDetails(text)
+    local id=type(link)=="string" and tonumber(link:match("item:(%d+)"))
+    if id and id>0 and title:lower()==text:lower() then
+        if not allowed then return nil,blockedItem end
+        return {title=title,id=id,icon=icon}
     end
     if text:lower():match("^enchant .+ %- .+") and C_Spell and C_Spell.GetSpellInfo then
         local ok,spell=pcall(C_Spell.GetSpellInfo,text)
@@ -442,26 +458,53 @@ local function remember(id,title,icon,profession,spell)
         revision=revision+1
     end
     e.title,e.icon,e.profession=title,icon or e.icon,profession or e.profession
-    if spell then e.spellID=id else e.id=id pending[id]=nil end
+    if spell then e.spellID=id else e.id=id e.orderable=true pending[id]=nil end
     catalog[key]=e
 end
 local function readItem(id,profession,link)
     if type(id)~="number" or id<=0 then return end
     local cached=catalog["i"..id]
-    if cached and cached.icon then
+    if cached and cached.orderable then
         if profession and profession~=cached.profession then
             cached.profession=profession
             revision=revision+1
         end
-        return
+        return cached
     end
-    local info=(C_Item and C_Item.GetItemInfo) or GetItemInfo
-    if not info then return end
-    local ok,title,_,_,_,_,_,_,_,_,icon=pcall(info,link or id)
-    if not ok then return end
-    title=title or (link and link:match("%[(.-)%]"))
-    if title then remember(id,title,icon,profession)
-    else pending[id]=profession or pending[id] or true end
+    local title,_,icon,allowed=itemDetails(link or id)
+    if allowed==nil then
+        pending[id]=profession or pending[id] or true
+        return nil,"Waiting for item data. Try again shortly."
+    end
+    if not allowed then
+        pending[id]=nil
+        if cached then catalog["i"..id]=nil revision=revision+1 end
+        return nil,blockedItem
+    end
+    remember(id,title,icon,profession)
+    return catalog["i"..id]
+end
+local function reviewCatalog()
+    local ids,seen={},{}
+    local function queue(id)
+        if type(id)~="number" or id<=0 or seen[id] then return end
+        local e=catalog["i"..id]
+        if not e or not e.orderable then
+            ids[#ids+1]=id
+            seen[id]=true
+        end
+    end
+    for _,e in pairs(catalog) do queue(e.id) end
+    for _,boardData in pairs(db.localBoards or {}) do
+        for _,o in ipairs(boardData.orders or {}) do queue(o.itemID) end
+    end
+    local pos=1
+    local function batch()
+        for i=pos,math.min(pos+23,#ids) do readItem(ids[i]) end
+        pos=pos+24
+        if pos<=#ids then C_Timer.After(.05,batch) end
+    end
+    batch()
 end
 local function scanBags(bank)
     local bags=C_Container or {}
@@ -532,7 +575,7 @@ local function queueRecipes()
     C_Timer.After(.4,start)
 end
 
-local function itemSearch(f,name,qty,note,data,examples)
+local function itemSearch(f,name,qty,note,data,examples,warning)
     local menu=CreateFrame("Frame",nil,f)
     menu:SetPoint("TOPLEFT",name,"BOTTOMLEFT",-5,-1)
     menu:SetFrameLevel(f:GetFrameLevel()+8)
@@ -554,12 +597,14 @@ local function itemSearch(f,name,qty,note,data,examples)
         index,keys={},{}
         for _,o in ipairs(examples) do add(o.item,o.icon) end
         for _,o in ipairs(data.orders) do
-            if (type(o.itemID)=="number" and o.itemID>0) or (type(o.spellID)=="number" and o.spellID>0) then
-                add(o.item,o.icon,o.itemID,o.spellID)
+            if type(o.spellID)=="number" and o.spellID>0 then
+                add(o.item,o.icon,nil,o.spellID)
             end
         end
         scanBags(false)
-        for _,e in pairs(catalog) do add(e.title,e.icon,e.id,e.spellID,e.profession) end
+        for _,e in pairs(catalog) do
+            if e.orderable or e.spellID then add(e.title,e.icon,e.id,e.spellID,e.profession) end
+        end
         table.sort(keys)
         indexed=revision
     end
@@ -671,15 +716,15 @@ local function itemSearch(f,name,qty,note,data,examples)
     name:SetScript("OnReceiveDrag",function()
         local cursor,id,link=GetCursorInfo()
         if cursor~="item" then return end
-        local info=(C_Item and C_Item.GetItemInfo) or GetItemInfo
-        if not info then return end
-        local title,_,_,_,_,_,_,_,_,icon=info(link or id)
-        if title then
-            remember(id,title,icon)
-            add(title,icon,id)
-            choose(index[title:lower()])
-            ClearCursor()
+        local entry,reason=readItem(id,nil,link)
+        if not entry then
+            menu:Hide()
+            warning:SetText(reason or "Unknown item.")
+            return
         end
+        add(entry.title,entry.icon,id,nil,entry.profession)
+        choose(entry)
+        ClearCursor()
     end)
     menu:Hide()
     return rebuild,function(item)
@@ -947,7 +992,7 @@ local function orderDialog(w,data,refresh,examples,request)
     local hint=textAt(name,"GameFontHighlightSmall",3,6,350)
     hint:SetTextColor(.65,.59,.47)
     hint:SetText("Item name or enchant • drag an item here")
-    local rebuild,lookup,menu=itemSearch(f,name,qty,note,data,examples)
+    local rebuild,lookup,menu=itemSearch(f,name,qty,note,data,examples,warning)
     local current,editing,confirming
     local page,history=1,nil
     local function showComment(stamp)
@@ -1126,10 +1171,11 @@ local function orderDialog(w,data,refresh,examples,request)
                 warning:SetText("Enter a whole quantity from 1 to 9999.")
                 return
             end
-            local match=lookup(item) or clientEntry(item)
+            local match,reason=lookup(item)
+            if not match then match,reason=clientEntry(item) end
             if not match then
                 menu:Hide()
-                warning:SetText("Unknown name. Choose a suggestion or drag a bag item.")
+                warning:SetText(reason or "Unknown name. Choose a suggestion or drag a bag item.")
                 name:SetFocus()
                 name:HighlightText()
                 return
@@ -1872,7 +1918,7 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         queueRecipes()
     elseif event=="PLAYER_LOGIN" or event=="PLAYER_GUILD_UPDATE" then
         guildChanged()
-        if event=="PLAYER_LOGIN" then setupMinimap() scanBags(false) end
+        if event=="PLAYER_LOGIN" then setupMinimap() scanBags(false) reviewCatalog() end
     elseif event == "PLAYER_LOGOUT" then report()
     elseif event=="CHAT_MSG_ADDON" and first==prefix and channel=="GUILD" then
         onMessage(msg,sender)

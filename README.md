@@ -53,6 +53,12 @@ to expose more recipes. Open the bank to include stored items. No external
 addon is required. The catalog grows as characters encounter items and is
 shared across those characters for each client language.
 
+The catalog excludes quest items and items that bind on pickup or to an
+account. Items that bind on equip or use remain searchable. The filter
+checks the item type, not the binding of a particular copy in your bags.
+Enchantments remain available as spells. Older entries are checked at login
+and hidden until item data loads. Existing orders are preserved.
+
 Type part of a name in New Order. Exact names appear first, followed by
 prefix, word and substring matches. Scroll or use Up/Down and Enter.
 Hover for tooltips. Run `/cterrace catalog` for the local entry count,

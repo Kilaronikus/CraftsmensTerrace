@@ -15,6 +15,9 @@ def run(r,check,expected,enum=True,old=None):
     end
     function GetBuildInfo() return '1.60.1','71542','date',16001 end
     function GetLocale() return 'enUS' end
+    function itemInfo(title,id,icon,bind,classID)
+        return title,"item:"..id,nil,nil,nil,nil,nil,nil,nil,icon,nil,classID or 7,0,bind or 0
+    end
     function IsInGuild() return true end
     function GetTime() return 50 end
     function time() return 1234 end
@@ -253,7 +256,7 @@ buttons.Close:OnClick()
 slots[1]:OnMouseUp("LeftButton"); buttons.Edit:OnClick()
 fields[1]:SetText("Missing"); buttons.Save:OnClick(); assert(data.orders[1].item=="фвіф")
 fields[1]:SetText(" healing potion "); buttons.Save:OnClick(); assert(data.orders[1].item=="Healing Potion")
-C_Item={GetItemInfo=function() return "Runecloth","item:14047",nil,nil,nil,nil,nil,nil,nil,123 end}
+C_Item={GetItemInfo=function() return itemInfo("Runecloth",14047,123) end}
 buttons["+ New Order"]:OnClick()
 fields[1]:SetText("Rune"); buttons["Create Order"]:OnClick(); assert(#data.orders==1)
 fields[1]:SetText("Runecloth"); buttons["Create Order"]:OnClick()
@@ -264,16 +267,57 @@ fields[1]:SetText("Enchant Weapon - Crusader"); buttons["Create Order"]:OnClick(
 assert(data.orders[1].spellID==20034 and data.orders[1].icon==321)
 """)
 print("Unknown names, legacy data, edit, duplicate, exact client item and enchant passed")
+stone=dict(id="L0001",root="L0001",item="Hearthstone",itemID=6948,qty=1,stage=1,customer="Arthur",posted=99000)
+bound=run("return 0","return true",True,False,dict(
+    localBoards={"me":dict(serial=1,orders=[stone])},
+    catalog={"enUS":{"i6948":dict(id=6948,title="Hearthstone",icon=123)}}))
+bound.execute(ui+"""
+local data=CraftsmensTerraceDB.localBoards.me
+local catalog=CraftsmensTerraceDB.catalog.enUS
+local items={[6948]={"Hearthstone",1},[101]={"Quest Token",4},[102]={"Quest Class",0,12},
+ [103]={"Account",7},[104]={"Battle.net",8},[105]={"Warbound",9},
+ [106]={"Leather Gloves",2},[107]={"Usable",3},[108]={"Herb",0}}
+C_Item={GetItemInfo=function(value)
+ for id,row in pairs(items) do
+   if value==id or value==row[1] or value=="item:"..id then
+     return itemInfo(row[1],id,123,row[2],row[3])
+   end
+ end
+end}
+C_Container={GetContainerNumSlots=function(b) return b==0 and 8 or 0 end,
+ GetContainerItemLink=function(_,s) return "item:"..(100+s) end}
+fire(nil,"PLAYER_LOGIN")
+assert(not catalog.i6948 and #data.orders==1 and data.orders[1].itemID==6948)
+for i=101,105 do assert(not catalog["i"..i]) end
+assert(catalog.i106 and catalog.i107 and catalog.i108)
+local field
+for _,e in ipairs(elements) do if e.OnReceiveDrag then field=e end end
+buttons["+ New Order"]:OnClick()
+field:SetText("He"); field:OnTextChanged(true)
+for _,e in ipairs(elements) do assert(not e.entry or e.entry.id~=6948) end
+function GetCursorInfo() return "item",6948,"item:6948" end
+field:OnReceiveDrag(); assert(field.text=="He")
+for _,title in ipairs({"Hearthstone","Quest Class","Quest Token","Warbound"}) do
+ field:SetText(title); buttons["Create Order"]:OnClick()
+ assert(#data.orders==1 and data.orders[1].qty==1)
+end
+buttons.Close:OnClick()
+slots[1]:OnMouseUp("LeftButton"); buttons.Duplicate:OnClick()
+buttons["Create Order"]:OnClick(); assert(#data.orders==1 and data.orders[1].qty==1)
+field:SetText("Leather Gloves"); buttons["Create Order"]:OnClick()
+assert(data.orders[1].itemID==106 and #data.orders==2)
+""")
+print("Bind filtering, quest class, legacy catalog, drag, exact input and duplicate passed")
 catalog_vm=run("return 0","return true",True,False)
 catalog_vm.execute(ui+"""
 local list=CraftsmensTerraceDB.catalog.enUS
 local ids={}; for i=1,26 do ids[i]=i end
 local ready=false
 C_Item={GetItemInfo=function(id)
- if id=="item:91" then return "Bank Herb" end
+ if id=="item:91" then return itemInfo("Bank Herb",91,123) end
  if id==501 and not ready then return nil end
- if id==501 then return "Rare Herb" end
- return "Brew "..id,nil,nil,nil,nil,nil,nil,nil,nil,2000+id
+ if id==501 then return itemInfo("Rare Herb",501,123) end
+ return itemInfo("Brew "..id,id,2000+id)
 end}
 C_Container={GetContainerNumSlots=function(bag) return bag==-1 and 1 or 0 end,
  GetContainerItemLink=function() return "item:91" end}
@@ -443,7 +487,7 @@ action(1,"Cancel Order"); assert(slots[1].visible); click("Cancel Order"); asser
 w.execute("""
 function GetCursorPosition() return 100,200 end
 C_Container={GetContainerNumSlots=function(b) return b==0 and 1 or 0 end, GetContainerItemLink=function() return "item:111" end}
-C_Item={GetItemInfo=function() return "Healing Brew",nil,nil,nil,nil,nil,nil,nil,nil,123 end}
+C_Item={GetItemInfo=function() return itemInfo("Healing Brew",111,123) end}
 click("+ New Order")
 fields[1]:SetText("HEa"); fields[1]:OnTextChanged(true)
 local n=0

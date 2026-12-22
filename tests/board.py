@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2c','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2d','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2c','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2d','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2c'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2d'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.2c (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.2d (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.2c' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.2d' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -158,6 +158,13 @@ function apiLevel() return 2 end
 elements={}; slots={}; buttons={}
 api={GetFrameLevel=apiLevel}
 function api:SetScript(key,f) self[key]=f end
+function api:SetMultiLine(on) self.multiline=on end
+function api:SetFontObject(font) self.font=font end
+function api:SetScrollChild(child) self.child=child end
+function api:SetVerticalScroll(n) self.scrollY=n end
+function api:GetVerticalScroll() return self.scrollY or 0 end
+function api:GetVerticalScrollRange() return 90 end
+function api:HasFocus() return true end
 function api:SetText(s) self.text=s; if self.kind=="Button" then buttons[s]=self end end
 function api:GetText() return self.text end
 function api:SetWidth(width) self.width=width end
@@ -1106,7 +1113,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.2c","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.3.2d","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1304,3 +1311,46 @@ verify("Light Leather","Skinning","Pelt")
 verify("Raw Brilliant Smallfish","Fishing","Fishing")
 """)
 print("Gathering sources, recipe precedence, processed materials and row reuse passed")
+
+owner=guild_client("Daelus")
+worker=guild_client("Sarinn")
+letter="Raid %20 ~ 50%\nДругий рядок\nFinal line"
+owner.globals().letter=letter
+worker.globals().letter=letter
+owner.execute(r"""
+local note=fields[3]
+local scroll=note.parent
+assert(note.multiline and scroll.child==note and scroll.h==46)
+create(1,"bad|escape"); assert(#ledger().orders==0)
+buttons.Close:OnClick()
+create(1,"bad\tcontrol"); assert(#ledger().orders==0)
+buttons.Close:OnClick()
+create(1,letter:gsub("\n","\r\n"))
+assert(ledger().comments[slots[1].order.root][1].text==letter)
+""")
+pump([owner,worker])
+worker.execute("""
+slots[1]:OnMouseUp("LeftButton")
+local note=fields[3]
+assert(note.text==letter)
+note.parent:OnMouseWheel(-1)
+assert(note.parent.scrollY==15)
+buttons.Close:OnClick()
+""")
+owner.execute(r"""
+act(1,"Edit")
+local note=fields[3]
+note:OnCursorChanged(0,-90,1,15)
+assert(note.parent.scrollY==59)
+note:SetText(letter.."\nEdited")
+buttons.Save:OnClick()
+""")
+pump([owner,worker])
+saved=snapshot(worker.globals().CraftsmensTerraceDB)
+worker=guild_client("Sarinn",saved)
+worker.globals().letter=letter
+worker.execute(r"""
+slots[1]:OnMouseUp("LeftButton")
+assert(fields[3].text==letter.."\nEdited" and fields[3].parent.scrollY==0)
+""")
+print("Letter field, scroll, CRLF, control rejection, Unicode, edit, sync and reload passed")

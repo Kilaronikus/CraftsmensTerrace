@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.2c"
+local prefix, version = "CTerrace01", "0.3.2d"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -68,7 +68,7 @@ local function networkStatus()
     if token then return "Checking..." end
     if net.data and replies>0 then
         local compatible=0
-        for _,v in pairs(peers) do if v:match("^0%.3%.2[abc]?$") then compatible=compatible+1 end end
+        for _,v in pairs(peers) do if v:match("^0%.3%.2[abcd]?$") then compatible=compatible+1 end end
         if compatible<replies then return "Compatible: "..compatible.."/"..replies end
     end
     if replies>0 then return "Replies: "..replies end
@@ -357,6 +357,9 @@ local function localOrders()
     db.localBoards = db.localBoards or {}
     db.localBoards[key] = db.localBoards[key] or {serial=0,orders={},comments={}}
     return db.localBoards[key]
+end
+local function plainComment(s)
+    return not s:gsub("\n",""):find("[|%c]")
 end
 -- One history per order. Parts never copy or consume comment quantities.
 local function addComment(data,root,text,qty,at)
@@ -946,9 +949,17 @@ do
     local function enc(v)
         return (tostring(v or ""):gsub("[^A-Za-z0-9 %._%-]",function(c) return string.format("%%%02X",c:byte()) end))
     end
-    local function dec(v,max)
-        local s=v:gsub("%%(%x%x)",function(h) return string.char(tonumber(h,16)) end)
-        assert(#s<=max and not s:find("[|%c]"))
+    -- B4 sends ordinary spaces literally. Reserve escaped spaces in comments
+    -- for line breaks so older readers still display the complete text.
+    local function encodeComment(text)
+        return (enc(text):gsub("%%0A","%%20"))
+    end
+    local function dec(v,max,multiline)
+        local s=v:gsub("%%(%x%x)",function(h)
+            if multiline and h=="20" then return "\n" end
+            return string.char(tonumber(h,16))
+        end)
+        assert(#s<=max and ((multiline and plainComment(s)) or not s:find("[|%c]")))
         return s
     end
     local function split(s)
@@ -997,7 +1008,7 @@ do
         end
         if #out>1 then
             for _,c in ipairs(data.comments[root] or {}) do
-                out[#out+1]=table.concat({"C",c.at,c.qty,enc(c.text)},"~")
+                out[#out+1]=table.concat({"C",c.at,c.qty,encodeComment(c.text)},"~")
             end
             local done,cancel=0,0
             for _,o in ipairs(data.orders) do
@@ -1044,7 +1055,7 @@ do
         end
         while f[i]=="C" do
             comments[#comments+1]={at=number(f[i+1],1,9999999999),qty=number(f[i+2],1,999999999),
-                text=dec(f[i+3],480)}
+                text=dec(f[i+3],480,true)}
             i=i+4
         end
         assert(#rows>0 and f[i]=="T")
@@ -1644,6 +1655,62 @@ local function batchPosition(n)
     return math.floor(travel*math.log(1+(math.min(n,batchMax)-1)/10)/curve+.5)
 end
 
+local function letterField(f,mask)
+    local sheet=CreateFrame("Frame",nil,f)
+    sheet:SetPoint("TOPLEFT",22,-196)
+    sheet:SetSize(446,62)
+    fill(sheet,.35,.22,.09,1)
+    fill(sheet,.83,.69,.46,1,2,"BORDER")
+    local paper=sheet:CreateTexture(nil,"BORDER")
+    paper:SetDrawLayer("BORDER",1)
+    paper:SetPoint("TOPLEFT",2,-2)
+    paper:SetPoint("BOTTOMRIGHT",-2,2)
+    paper:SetTexture("Interface\\QuestFrame\\QuestBG")
+    paper:SetTexCoord(.05,.54,.16,.30)
+    paper:SetVertexColor(1,.95,.83,.55)
+
+    local scroll=CreateFrame("ScrollFrame",nil,sheet)
+    scroll:SetPoint("TOPLEFT",12,-8)
+    scroll:SetSize(422,46)
+    scroll:EnableMouse(true)
+    scroll:EnableMouseWheel(true)
+    local note=CreateFrame("EditBox",nil,scroll)
+    note:SetMultiLine(true)
+    note:SetAutoFocus(false)
+    note:SetMaxLetters(120)
+    note:SetSize(422,46)
+    note:SetFontObject(GameFontHighlight)
+    note:SetShadowOffset(0,0)
+    note:SetTextColor(.19,.10,.045)
+    note:SetJustifyH("LEFT")
+    if note.SetJustifyV then note:SetJustifyV("TOP") end
+    scroll:SetScrollChild(note)
+    local writable
+    local function move(y)
+        scroll:SetVerticalScroll(math.max(0,math.min(y,scroll:GetVerticalScrollRange())))
+    end
+    scroll:SetScript("OnMouseWheel",function(self,delta)
+        move(self:GetVerticalScroll()-delta*15)
+    end)
+    scroll:SetScript("OnMouseDown",function() if writable then note:SetFocus() end end)
+    note:SetScript("OnCursorChanged",function(self,_,y,_,height)
+        if not writable or not self:HasFocus() then return end
+        local top=scroll:GetVerticalScroll()
+        if -y<top then move(-y)
+        elseif height-y>top+46 then move(height-y-46) end
+    end)
+    note:SetScript("OnEscapePressed",function() mask:Hide() end)
+    local function display(text,edit)
+        writable=edit
+        note:ClearFocus()
+        note:EnableMouse(edit)
+        note:SetText(text)
+        note:SetCursorPosition(0)
+        scroll:SetVerticalScroll(0)
+    end
+    return note,display
+end
+
 local function orderDialog(w,data,refresh,examples,request)
     local mask = CreateFrame("Frame",nil,w)
     mask:SetAllPoints(w)
@@ -1651,13 +1718,13 @@ local function orderDialog(w,data,refresh,examples,request)
     mask:EnableMouse(true)
     mask:EnableMouseWheel(true)
     fill(mask,0,0,0,.64,7)
-    local f=merchantFrame(mask,490,390)
+    local f=merchantFrame(mask,490,420)
     local heading=textAt(f,"GameFontNormalLarge",24,18,442,"CENTER")
     strip(f,20,48,450,63,.30,.22,.115,"ARTWORK"):SetDrawLayer("ARTWORK",-2)
     strip(f,21,49,448,61,.135,.098,.062,"ARTWORK"):SetDrawLayer("ARTWORK",-1)
     local icon=inventorySlot(f,31,58,42)
     local info=textAt(f,"GameFontHighlightSmall",89,86,367)
-    local warning=textAt(f,"GameFontNormal",16,311,458,"CENTER")
+    local warning=textAt(f,"GameFontNormal",16,341,458,"CENTER")
     local function field(x,y,width,limit)
         local e=CreateFrame("EditBox",nil,f,"InputBoxTemplate")
         e:SetPoint("TOPLEFT",x,-y)
@@ -1670,14 +1737,14 @@ local function orderDialog(w,data,refresh,examples,request)
     local name=field(94,55,361,80)
     local qty=field(346,123,70,8)
     qty:SetJustifyH("CENTER")
-    local note=field(28,194,431,120)
-    strip(f,22,238,446,36,.145,.101,.063,"ARTWORK")
-    local priceLabel=textAt(f,"GameFontNormal",28,249,120)
-    local priceValue=textAt(f,"GameFontHighlight",153,249,302)
+    local note,displayNote=letterField(f,mask)
+    strip(f,22,268,446,36,.145,.101,.063,"ARTWORK")
+    local priceLabel=textAt(f,"GameFontNormal",28,279,120)
+    local priceValue=textAt(f,"GameFontHighlight",153,279,302)
     local coins={}
     for i,kind in ipairs({"Gold","Silver","Copper"}) do
         local x=155+(i-1)*112
-        local input=field(x,244,i==1 and 75 or 52,i==1 and 6 or 2)
+        local input=field(x,274,i==1 and 75 or 52,i==1 and 6 or 2)
         input:SetJustifyH("RIGHT")
         if input.SetNumeric then input:SetNumeric(true) end
         local coin=input:CreateTexture(nil,"OVERLAY")
@@ -1698,10 +1765,6 @@ local function orderDialog(w,data,refresh,examples,request)
     end
     local title=textAt(f,"GameFontNormalLarge",89,59,368)
     local caption=textAt(f,"GameFontNormal",25,175,365)
-    local comment=textAt(f,"GameFontHighlight",25,194,438)
-    comment:SetWordWrap(true)
-    comment:SetHeight(44)
-    comment:SetJustifyV("TOP")
     local quantity=textAt(f,"GameFontNormal",25,128,102)
     local fixed=textAt(f,"GameFontHighlight",132,128,320)
     local hint=textAt(name,"GameFontHighlightSmall",3,6,350)
@@ -1714,15 +1777,14 @@ local function orderDialog(w,data,refresh,examples,request)
         local entry=history and history[page]
         if not entry then
             caption:SetText("Comment")
-            comment:SetText("|cff998877No comment|r")
             return
         end
         caption:SetText("Comments "..page.."/"..#history.."   •   "..current.customer..
             "   •   "..duration(stamp-entry.at).."   •   ×"..entry.qty)
-        comment:SetText(entry.text)
     end
     local function turn(delta)
         page=(page-1+delta)%#history+1
+        displayNote(history[page].text,false)
         showComment(now())
     end
     local prev=button(f,395,168,32,"<",function() turn(-1) end)
@@ -1750,11 +1812,11 @@ local function orderDialog(w,data,refresh,examples,request)
     local minus=button(f,301,123,34,"-",function() setAmount((tonumber(qty:GetText()) or 1)-1) end)
     local plus=button(f,426,123,34,"+",function() setAmount((tonumber(qty:GetText()) or 0)+1) end)
     local partial=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    partial:SetPoint("TOPLEFT",21,-282)
+    partial:SetPoint("TOPLEFT",21,-312)
     partial:SetSize(25,25)
     textAt(partial,"GameFontNormal",28,6,186):SetText("Allow partial fulfillment")
     local merge=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    merge:SetPoint("TOPLEFT",249,-282)
+    merge:SetPoint("TOPLEFT",249,-312)
     merge:SetSize(25,25)
     textAt(merge,"GameFontNormal",28,6,190):SetText("Merge with existing order")
     local priority=CreateFrame("CheckButton","CraftsmensTerraceGuildOrder",f,"UICheckButtonTemplate")
@@ -1764,7 +1826,7 @@ local function orderDialog(w,data,refresh,examples,request)
     priority:Hide()
     local function draftFor(match,amount)
         local marked=priority:GetChecked() and true or nil
-        return {item=match.title,qty=amount,reward=readReward(),note=note:GetText(),customer=UnitName("player"),
+        return {item=match.title,qty=amount,reward=readReward(),note=note:GetText():gsub("\r\n?","\n"),customer=UnitName("player"),
             guild=marked,guildName=marked and GetGuildInfo and GetGuildInfo("player") or nil,
             partial=not not partial:GetChecked(),itemID=match.id,spellID=match.spellID,
             icon=match and match.icon or "Interface\\Icons\\INV_Misc_Note_01"}
@@ -1783,12 +1845,12 @@ local function orderDialog(w,data,refresh,examples,request)
         end
         warning:SetText(target and ("Open #"..displayID(target.id).."    "..target.qty.." + "..n.." = "..(target.qty+n)) or "")
     end
-    for _,input in ipairs({name,qty,note,coins[1],coins[2],coins[3]}) do input:HookScript("OnTextChanged",previewMerge) end
+    for _,input in ipairs({name,qty,coins[1],coins[2],coins[3]}) do input:HookScript("OnTextChanged",previewMerge) end
     merge:SetScript("OnClick",previewMerge)
     priority:SetScript("OnClick",previewMerge)
     partial:SetScript("OnClick",previewMerge)
     local timing={}
-    for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),288,153,"CENTER") end
+    for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),318,153,"CENTER") end
     local function updateTiming(stamp)
         if editing and officerAccess() then priority:Show() else priority:Hide() end
         if current and not editing then showComment(stamp) end
@@ -1835,9 +1897,8 @@ local function orderDialog(w,data,refresh,examples,request)
             if editing then input:Show() else input:Hide() end
         end
         name:SetText(o and o.item or "")
-        note:SetText(selected and selected.text or "")
+        displayNote(selected and selected.text or (editing and "" or "No comment"),editing)
         name:SetCursorPosition(0)
-        note:SetCursorPosition(0)
         limit=editing and 9999 or o.qty
         busy=true
         slider:SetMinMaxValues(editing and 0 or 1,editing and travel or math.max(2,limit))
@@ -1856,9 +1917,7 @@ local function orderDialog(w,data,refresh,examples,request)
         if editing then
             caption:SetText(selected and ("Comment "..page.."/"..#history) or "Comment")
             name:Show()
-            note:Show()
             title:Hide()
-            comment:Hide()
             partial:Show()
             partial:SetChecked(not o or o.partial~=false)
             rebuild()
@@ -1871,11 +1930,9 @@ local function orderDialog(w,data,refresh,examples,request)
         else
             hint:Hide()
             name:Hide()
-            note:Hide()
             icon:SetTexture(orderIcon(o))
             title:SetText(o.item)
             title:Show()
-            comment:Show()
             partial:Hide()
             primary:SetText(B.actions[o.stage])
             primary:SetEnabled(net.can(o,true))
@@ -1898,7 +1955,7 @@ local function orderDialog(w,data,refresh,examples,request)
                 warning:SetText("Enter up to 999999 gold and 0–99 silver or copper.")
                 return
             end
-            if item=="" or item:find("[|%c]") or note:GetText():find("[|%c]") then
+            if item=="" or item:find("[|%c]") or not plainComment(note:GetText():gsub("\r\n?","\n")) then
                 warning:SetText("Enter a name and use plain text only.")
                 return
             end
@@ -1991,11 +2048,11 @@ local function orderDialog(w,data,refresh,examples,request)
         mask:Hide()
         refresh(o)
     end
-    primary=button(f,17,348,140,"",function() apply(true) end)
-    secondary=button(f,159,348,135,"",function() apply(false) end)
-    edit=button(f,296,348,68,"Edit",function() open(current,"edit") end)
+    primary=button(f,17,378,140,"",function() apply(true) end)
+    secondary=button(f,159,378,135,"",function() apply(false) end)
+    edit=button(f,296,378,68,"Edit",function() open(current,"edit") end)
     duplicate=button(f,369,14,100,"Duplicate",function() open(current,"copy") end)
-    button(f,366,348,107,"Close",function() mask:Hide() end)
+    button(f,366,378,107,"Close",function() mask:Hide() end)
     qty:SetScript("OnTabPressed",function() if editing then note:SetFocus() else qty:ClearFocus() end end)
     note:SetScript("OnTabPressed",function() coins[1]:SetFocus() end)
     for i,input in ipairs(coins) do
@@ -2249,7 +2306,7 @@ local function createBoard()
         if comments then
             for i=1,math.min(3,#comments) do
                 local entry=comments[i]
-                GameTooltip:AddLine("×"..entry.qty.."  "..entry.text,1,.9,.65,true)
+                GameTooltip:AddLine("×"..entry.qty.."  "..entry.text:gsub("\n"," "),1,.9,.65,true)
             end
             if #comments>3 then GameTooltip:AddLine("+"..(#comments-3).." more in details") end
         end

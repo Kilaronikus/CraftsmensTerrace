@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.3** shares new orders and comments automatically over GUILD.
+Version **0.3.3a** shares new orders and comments automatically over GUILD.
 Compatible with 0.3.2 over B4. Check for **Guild orders** in the board header.
 
 ## Install
@@ -108,14 +108,15 @@ On Open cards, Verified means the customer's client recently reported
 the same event count and checksum for this order. Replicated means another
 guild client reported a match. Neither proves that all changes have arrived.
 Reports expire after 90 seconds and do not survive reload. The tooltip
-retains the last customer match time. Your own client cannot verify itself.
+retains the last customer match time. Your own Open cards show Your order and
+skip this warning. Ownership does not indicate successful delivery.
 Unverified orders require Take Anyway before claiming, including by drag.
 A conflicting customer report blocks trust until a match or a new revision.
 Older B4 clients exchange orders but do not send these reports. No guild
 notes, messages of the day or guild information are modified.
 
 **Upgrade together.** Discovery still sees older clients, but the B4 board
-supports 0.3.2 through 0.3.3. Each customer imports their own active 0.3.0c orders once.
+supports 0.3.2 through 0.3.3a. Each customer imports their own active 0.3.0c orders once.
 Other players receive those orders when a copy becomes available. Old local
 orders and samples stay private. The previous guild data is retained locally.
 
@@ -147,7 +148,7 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.3 for the test.
+not a live roster. Both players should install 0.3.3a for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. Legacy unversioned requests still get a legacy response.

@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.3"
+local prefix, version = "CTerrace01", "0.3.3a"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -68,7 +68,7 @@ local function networkStatus()
     if token then return "Checking..." end
     if net.data and replies>0 then
         local compatible=0
-        for _,v in pairs(peers) do if v:match("^0%.3%.2[abcdef]?$") or v=="0.3.3" then compatible=compatible+1 end end
+        for _,v in pairs(peers) do if v:match("^0%.3%.2[abcdef]?$") or v:match("^0%.3%.3a?$") then compatible=compatible+1 end end
         if compatible<replies then return "Compatible: "..compatible.."/"..replies end
     end
     if replies>0 then return "Replies: "..replies end
@@ -1030,6 +1030,7 @@ do
     end
     function net.trust(o)
         if not data or o.sample or not o.root then return end
+        if o.customer==me and o.root:match("^([%w%-]+)%.")==guid then return "Your order" end
         local seen=evidence[o.root]
         local t=now()
         if seen and seen.match==false then return "Unverified" end
@@ -2434,7 +2435,9 @@ local function createBoard()
         GameTooltip:AddLine("#"..displayID(o.id).."  ·  "..B.columns[o.stage],1,1,1)
         if o.sample then GameTooltip:AddLine("Sample • resets on reload") end
         local trust=net.trust(o)
-        if trust then
+        if trust=="Your order" then
+            GameTooltip:AddLine(trust,.55,.82,1)
+        elseif trust then
             GameTooltip:AddDoubleLine("Order history",trust)
             GameTooltip:AddLine(net.lastCheck(o),1,.82,.4)
         end
@@ -2498,7 +2501,7 @@ local function createBoard()
                 c.phase:SetText(duration(phaseTime(o,o.stage,stamp)))
                 local trust=o.stage==1 and net.trust(o)
                 if trust then
-                    local color=trust=="Verified" and "55ff88" or trust=="Replicated" and "ffdd55" or "ff9933"
+                    local color=trust=="Your order" and "8cd1ff" or trust=="Verified" and "55ff88" or trust=="Replicated" and "ffdd55" or "ff9933"
                     c.tag:SetText("|cff"..color..trust.."|r")
                 else
                     c.tag:SetText((net.data and not o.sample and o.stage==2) and "Provisional" or (o.parts and (#o.parts.." parts") or B.columns[o.stage]))

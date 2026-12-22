@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.3','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.3a','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.3','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.3a','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.3'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.3a'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.3 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.3a (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.3' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.3a' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -1116,7 +1116,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.3","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.3.3a","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1480,3 +1480,19 @@ assert restored.globals().slots[1].order.root==worker.globals().slots[1].order.r
 trust(worker,"Unverified")
 worker.execute('assert(slots[1].order.qty==20); act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible)')
 print("Conflicting content under identical root, event ID and count detected")
+
+# Ownership does not require an echo from another client.
+owner=guild_client("Sarinn")
+owner.execute("create(17)")
+trust(owner,"Your order")
+owner=guild_client("Sarinn",snapshot(owner.globals().CraftsmensTerraceDB))
+trust(owner,"Your order")
+other=guild_client("Arthur")
+pump([owner,other])
+trust(owner,"Your order")
+trust(other,"Verified")
+pump([owner],400)
+trust(owner,"Your order")
+owner.execute('act(1,"Take Order",7); assert(not buttons["Take Anyway"].parent.visible and slots[7].order.qty==7 and slots[1].order.qty==10)')
+trust(owner,"Your order")
+print("Own order label, reload, peer verification, expiry and partial self-claim passed")

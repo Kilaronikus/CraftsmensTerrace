@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.3.3 | Forever 16001
+Craftsmen's Terrace 0.3.3a | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -62,13 +62,14 @@ Drag them between adjacent columns just like local orders. Demo changes reset
 on /reload, and do not create saved orders.
 Guild mode shares all new orders and comments, including personal orders.
 Local history and samples stay private. The board updates while closed.
-Versions 0.3.2 through 0.3.3 use B4. The customer imports active 0.3.0c orders.
+Versions 0.3.2 through 0.3.3a use B4. The customer imports active 0.3.0c orders.
 Any client with a copy can share it while the customer is offline.
 On Open cards, Verified means the customer's client recently reported
 the same event count and checksum for this order. Replicated means another
 guild client reported a match. Neither proves that all changes have arrived.
 Reports expire after 90 seconds and do not survive reload. The tooltip
-retains the last customer match time. Your own client cannot verify itself.
+retains the last customer match time. Your own Open cards show Your order and
+skip this warning. Ownership does not indicate successful delivery.
 Unverified orders require Take Anyway before claiming, including by drag.
 A conflicting customer report blocks trust until a match or a new revision.
 Older B4 clients exchange orders but do not send these reports. No guild
@@ -92,6 +93,7 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.3.3a - distinguish your own orders from unverified copies.
 Changelog 0.3.3 - per-order trust and stale order warnings.
 Changelog 0.3.2f - equal coin inputs and aligned quantity controls.
 Changelog 0.3.2e - compact Classic order dialog, centered money fields and text profession labels.

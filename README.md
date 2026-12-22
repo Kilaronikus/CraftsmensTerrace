@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.2a** shares new orders and comments automatically over GUILD.
+Version **0.3.2b** shares new orders and comments automatically over GUILD.
 Compatible with 0.3.2 over B4. Check for **Guild orders** in the board header.
 
 ## Install
@@ -53,6 +53,11 @@ to expose more recipes. Open the bank to include stored items. No external
 addon is required. The catalog grows as characters encounter items and is
 shared across those characters for each client language.
 
+Search labels prioritize professions that use the item as a reagent. If no
+uses are known, the label shows a profession that produces the item.
+"Alchemy +2" means two other professions in the same category. Reopen
+professions after upgrading to collect reagent associations.
+
 The catalog excludes quest items and items that bind on pickup or to an
 account. Items that bind on equip or use remain searchable. The filter
 checks the item type, not the binding of a particular copy in your bags.
@@ -94,7 +99,7 @@ release, finish or reopen their work while the customer is offline. Only the
 customer may edit, cancel open units or confirm receipt.
 
 **Upgrade together.** Discovery still sees older clients, but the B4 board
-requires 0.3.2 or 0.3.2a. Each customer imports their own active 0.3.0c orders once.
+supports 0.3.2 through 0.3.2b. Each customer imports their own active 0.3.0c orders once.
 Other players receive those orders when a copy becomes available. Old local
 orders and samples stay private. The previous guild data is retained locally.
 
@@ -126,7 +131,7 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.2a for the test.
+not a live roster. Both players should install 0.3.2b for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. Legacy unversioned requests still get a legacy response.

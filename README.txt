@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.3.2a | Forever 16001
+Craftsmen's Terrace 0.3.2b | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -29,6 +29,7 @@ ready time in Ready. The gold timer follows the oldest remaining part.
 Group by Item folds cards from different customers. Click a group to reveal its
 cards, then click or drag individual cards. Samples stay separate.
 Hover over an order to check its total and the quantities in each stage.
+Search shows professions using an item first, then its producers if no uses are known.
 Open professions and the bank to build a persistent local catalog. Clear
 profession filters to index more recipes. /cterrace catalog shows scan counts.
 Quest, account-bound and bind-on-pickup items are excluded. Items that bind
@@ -59,7 +60,7 @@ Drag them between adjacent columns just like local orders. Demo changes reset
 on /reload, and do not create saved orders.
 Guild mode shares all new orders and comments, including personal orders.
 Local history and samples stay private. The board updates while closed.
-Versions 0.3.2 and 0.3.2a use B4. The customer imports active 0.3.0c orders.
+Versions 0.3.2 through 0.3.2b use B4. The customer imports active 0.3.0c orders.
 Any client with a copy can share it while the customer is offline.
 Provisional claims may shrink after sync. Check chat for adjustments.
 Guildmates can recover the entire history, including prior comments.
@@ -80,6 +81,7 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.3.2b - show reagent professions before producing professions in search.
 Changelog 0.3.2a - stronger parchment, full column coverage and inline prices.
 Changelog 0.3.2 - optional total reward, parchment and icon adjustments.
 Changelog 0.3.1 - replicated event journal and offline fulfillment.

@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.2a"
+local prefix, version = "CTerrace01", "0.3.2b"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -68,7 +68,7 @@ local function networkStatus()
     if token then return "Checking..." end
     if net.data and replies>0 then
         local compatible=0
-        for _,v in pairs(peers) do if v==version or v=="0.3.2" then compatible=compatible+1 end end
+        for _,v in pairs(peers) do if v==version or v=="0.3.2a" or v=="0.3.2" then compatible=compatible+1 end end
         if compatible<replies then return "Compatible: "..compatible.."/"..replies end
     end
     if replies>0 then return "Replies: "..replies end
@@ -465,30 +465,49 @@ local function query(fn,...)
     local ok,value=pcall(fn,...)
     if ok then return value end
 end
-local function remember(id,title,icon,profession,spell)
-    if type(id)~="number" or id<=0 or type(title)~="string" or title=="" or title:find("[|%c]") then return end
-    local key=(spell and "s" or "i")..id
-    local e=catalog[key] or {}
-    if e.title~=title or (icon and icon~=e.icon) or (profession and profession~=e.profession) then
+local function addProfession(e,role,profession)
+    if not e or not role or type(profession)~="string" or profession=="" then return end
+    e[role]=e[role] or {}
+    if not e[role][profession] then
+        e[role][profession]=true
         revision=revision+1
     end
-    e.title,e.icon,e.profession=title,icon or e.icon,profession or e.profession
+end
+local function professionLabel(e)
+    local roles=e.usedBy or e.createdBy
+    if not roles then return end
+    local first,n=nil,0
+    for profession in pairs(roles) do
+        if not first or profession<first then first=profession end
+        n=n+1
+    end
+    if n>1 then return first.." +"..(n-1) end
+    return first
+end
+local function remember(id,title,icon,spell)
+    if type(id)~="number" or id<=0 or type(title)~="string" or title=="" or title:find("[|%c]") then return end
+    local key=(spell and "s" or "i")..id
+    local e=catalog[key] or (not spell and pending[id]) or {}
+    if e.title~=title or (icon and icon~=e.icon) then
+        revision=revision+1
+    end
+    e.title,e.icon=title,icon or e.icon
     if spell then e.spellID=id else e.id=id e.orderable=true pending[id]=nil end
     catalog[key]=e
+    return e
 end
-local function readItem(id,profession,link)
+local function readItem(id,role,profession,link)
     if type(id)~="number" or id<=0 then return end
     local cached=catalog["i"..id]
     if cached and cached.orderable then
-        if profession and profession~=cached.profession then
-            cached.profession=profession
-            revision=revision+1
-        end
+        addProfession(cached,role,profession)
         return cached
     end
     local title,_,icon,allowed=itemDetails(link or id)
     if allowed==nil then
-        pending[id]=profession or pending[id] or true
+        -- Several recipes can reference the same item before its data arrives.
+        pending[id]=pending[id] or cached or {}
+        addProfession(pending[id],role,profession)
         return nil,"Waiting for item data. Try again shortly."
     end
     if not allowed then
@@ -496,8 +515,9 @@ local function readItem(id,profession,link)
         if cached then catalog["i"..id]=nil revision=revision+1 end
         return nil,blockedItem
     end
-    remember(id,title,icon,profession)
-    return catalog["i"..id]
+    local e=remember(id,title,icon)
+    addProfession(e,role,profession)
+    return e
 end
 local function reviewCatalog()
     local ids,seen={},{}
@@ -529,7 +549,7 @@ local function scanBags(bank)
     local function scan(bag)
         for slot=1,query(count,bag) or 0 do
             local item=link(bag,slot)
-            if item then readItem(tonumber(item:match("item:(%d+)")),nil,item) end
+            if item then readItem(tonumber(item:match("item:(%d+)")),nil,nil,item) end
         end
     end
     local last=NUM_BAG_SLOTS or 4
@@ -567,14 +587,14 @@ local function queueRecipes()
                     local spec=query(api.GetRecipeSchematic,id,false)
                     local output=spec and spec.outputItemID or recipe.outputItemID
                     if output and output>0 then
-                        readItem(output,label)
+                        readItem(output,"createdBy",label)
                     elseif recipe.name and (recipe.name:match("^Enchant .+ %- .+") or
                         (Enum and Enum.TradeskillRecipeType and recipe.recipeType and
                             recipe.recipeType==Enum.TradeskillRecipeType.Enchant)) then
-                        remember(id,recipe.name,recipe.icon,label,true)
+                        addProfession(remember(id,recipe.name,recipe.icon,true),"createdBy",label)
                     end
                     for _,slot in ipairs(spec and spec.reagentSlotSchematics or {}) do
-                        for _,r in ipairs(slot.reagents or {}) do readItem(r.itemID) end
+                        for _,r in ipairs(slot.reagents or {}) do readItem(r.itemID,"usedBy",label) end
                     end
                     if own and type(recipe.learned)=="boolean" then
                         known[id]=recipe.learned and (output or true) or nil
@@ -618,7 +638,7 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
         end
         scanBags(false)
         for _,e in pairs(catalog) do
-            if e.orderable or e.spellID then add(e.title,e.icon,e.id,e.spellID,e.profession) end
+            if e.orderable or e.spellID then add(e.title,e.icon,e.id,e.spellID,professionLabel(e)) end
         end
         table.sort(keys)
         indexed=revision
@@ -731,13 +751,13 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
     name:SetScript("OnReceiveDrag",function()
         local cursor,id,link=GetCursorInfo()
         if cursor~="item" then return end
-        local entry,reason=readItem(id,nil,link)
+        local entry,reason=readItem(id,nil,nil,link)
         if not entry then
             menu:Hide()
             warning:SetText(reason or "Unknown item.")
             return
         end
-        add(entry.title,entry.icon,id,nil,entry.profession)
+        add(entry.title,entry.icon,id,nil,professionLabel(entry))
         choose(entry)
         ClearCursor()
     end)
@@ -1871,7 +1891,7 @@ local function orderDialog(w,data,refresh,examples,request)
                 warning:SetText("This order belongs to another guild.")
                 return
             end
-            remember(match.id or match.spellID,item,match.icon,match.profession,match.spellID)
+            remember(match.id or match.spellID,item,match.icon,match.spellID)
             local target=not o and merge:GetChecked() and mergeTarget(data.orders,draft)
             if target then
                 local stamp=now()
@@ -2616,6 +2636,13 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         db.learnedRecipes=db.learnedRecipes or {}
         catalog=db.catalog[GetLocale()] or {}
         db.catalog[GetLocale()]=catalog
+        -- Previous versions only tagged recipe outputs and enchants.
+        for _,entry in pairs(catalog) do
+            if entry.profession then
+                addProfession(entry,"createdBy",entry.profession)
+                entry.profession=nil
+            end
+        end
         migrateBoards(db.localBoards)
         db.loads = (tonumber(db.loads) or 0)+1
         persistence = type(db.test) == "string" and "restored" or "untested"
@@ -2632,11 +2659,7 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         end
     elseif event=="BANKFRAME_OPENED" then scanBags(true)
     elseif event=="GET_ITEM_INFO_RECEIVED" then
-        local source=pending[first]
-        if source then
-            pending[first]=nil
-            if msg then readItem(first,type(source)=="string" and source or nil) end
-        end
+        if pending[first] and msg then readItem(first) end
     elseif event=="TRADE_SKILL_CLOSE" then scanRound=scanRound+1
     elseif event=="TRADE_SKILL_SHOW" or event=="TRADE_SKILL_LIST_UPDATE" or event=="TRADE_SKILL_DATA_SOURCE_CHANGED" then
         queueRecipes()

@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2b','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2b','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2a'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2b'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.2a (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.2b (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.2a' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.2b' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -340,7 +340,7 @@ fire(nil,"TRADE_SKILL_SHOW"); timer()
 assert(list.i124 and not list.i125); timer()
 local known=CraftsmensTerraceDB.learnedRecipes.me
 assert(known[1]==101 and not known[2] and known[26] and list.s26.spellID==26)
-assert(list.i125.profession=="Alchemy" and not list.i501)
+assert(list.i125.createdBy.Alchemy and not list.i501)
 ready=true; fire(nil,"GET_ITEM_INFO_RECEIVED",501,true); assert(list.i501.title=="Rare Herb")
 ids={2}; fire(nil,"TRADE_SKILL_LIST_UPDATE"); timer(); assert(known[1]==101)
 ids={27}; C_TradeSkillUI.IsTradeSkillLinked=function() return true end
@@ -1097,7 +1097,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.2a","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.3.2b","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1215,3 +1215,53 @@ assert(card.name.width>0 and card.name.width+card.coin:GetStringWidth()<=169)
 group_price=work_board([dict(oldest,reward=10000),dict(latest,reward=505)])
 group_price.execute('assert(slots[7].coin.text:gsub("|T.-|t","")=="1 5 5")')
 print("Long item name and combined part prices passed")
+
+# Legacy labels refer to outputs. A later scan must preserve all associations,
+# including when the game has yet to return data for the reagent.
+roles=run('return 0','return true',True,False,dict(catalog=dict(enUS=dict(
+    i7076=dict(title='Essence of Earth',id=7076,orderable=True,profession='Alchemy')))))
+roles.execute(ui+"""
+local list=CraftsmensTerraceDB.catalog.enUS
+assert(list.i7076.createdBy.Alchemy and not list.i7076.profession)
+local ready=false
+C_Item={GetItemInfo=function(id)
+    if id==7078 and ready then return itemInfo("Essence of Fire",id,123) end
+end}
+local trade,output
+C_TradeSkillUI={
+    GetFilteredRecipeIDs=function() return {100} end,
+    GetBaseProfessionInfo=function() return {professionName=trade} end,
+    GetRecipeInfo=function() return {name="Recipe"} end,
+    GetRecipeSchematic=function()
+        return {outputItemID=output,reagentSlotSchematics={{reagents={{itemID=7078},{itemID=7076}}}}}
+    end
+}
+function scan(label)
+    trade=label
+    fire(nil,"TRADE_SKILL_SHOW"); timer()
+end
+buttons["+ New Order"]:OnClick()
+function lookupRow(name)
+    for _,e in ipairs(elements) do
+        if e.OnReceiveDrag then e:SetText(name); e:OnTextChanged(true); break end
+    end
+    for _,e in ipairs(elements) do if e.visible and e.entry and e.entry.title==name then return e.trade.text end end
+end
+assert(lookupRow("Essence of Earth")=="Alchemy")
+scan("Engineering")
+assert(lookupRow("Essence of Earth")=="Engineering")
+scan("Blacksmithing"); scan("Engineering")
+assert(not list.i7078)
+ready=true; fire(nil,"GET_ITEM_INFO_RECEIVED",7078,true)
+assert(list.i7078.usedBy.Engineering and list.i7078.usedBy.Blacksmithing)
+assert(lookupRow("Essence of Fire")=="Blacksmithing +1")
+assert(lookupRow("Essence of Earth")=="Blacksmithing +1")
+buttons["Create Order"]:OnClick()
+assert(not list.i7076.createdBy["Blacksmithing +1"])
+""")
+roles2=run('return 0','return true',True,False,snapshot(roles.globals().CraftsmensTerraceDB))
+roles2.execute("""
+local e=CraftsmensTerraceDB.catalog.enUS.i7076
+assert(e.usedBy.Engineering and e.usedBy.Blacksmithing and e.createdBy.Alchemy)
+""")
+print("Used by priority, multiple professions, delayed item data, migration and reload passed")

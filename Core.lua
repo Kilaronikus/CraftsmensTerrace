@@ -308,13 +308,36 @@ local function localOrders()
     local key = UnitGUID("player")
     if not key then return end
     db.localBoards = db.localBoards or {}
-    db.localBoards[key] = db.localBoards[key] or {serial=0,orders={}}
+    db.localBoards[key] = db.localBoards[key] or {serial=0,orders={},comments={}}
     return db.localBoards[key]
+end
+-- One history per order. Parts never copy or consume comment quantities.
+local function addComment(data,root,text,qty,at)
+    text=(text or ""):match("^%s*(.-)%s*$")
+    if text=="" then return end
+    local list=data.comments[root] or {}
+    data.comments[root]=list
+    for _,entry in ipairs(list) do
+        if entry.text==text then
+            entry.qty=entry.qty+qty
+            entry.at=math.min(entry.at,at)
+            return
+        end
+    end
+    list[#list+1]={text=text,qty=qty,at=at}
+end
+local function commentsFor(data,o)
+    if o and not o.sample then return data.comments[o.root] end
 end
 -- Keep stage 5 for compatibility with previously archived records.
 local function migrateBoards(boards)
     for _,data in pairs(boards or {}) do
+        data.comments=data.comments or {}
         for _,o in ipairs(data.orders or {}) do
+            if o.note then
+                addComment(data,o.root,o.note,o.qty,o.posted)
+                o.note=nil
+            end
             if o.stage==4 then
                 o.stage=5
                 o.archived=o.archived or o.finished or now()
@@ -467,7 +490,7 @@ local function movePart(store,o,forward,amount,stamp)
         if row==o then position=i end
         if not forward and o.stage==2 and row.stage==1 and row.root==o.root
             and row.item==o.item and row.itemID==o.itemID
-            and row.note==o.note and row.partial==o.partial and row.qty+amount<=9999 then
+            and row.partial==o.partial and row.qty+amount<=9999 then
             remaining=row
         end
     end
@@ -502,7 +525,7 @@ end
 local function sameWork(a,b)
     return a.root==b.root and a.stage==b.stage and a.customer==b.customer
         and a.crafter==b.crafter and itemKey(a)==itemKey(b)
-        and (a.note or "")==(b.note or "") and (a.partial~=false)==(b.partial~=false)
+        and (a.partial~=false)==(b.partial~=false)
         and (not a.guild)==(not b.guild) and (not a.sample)==(not b.sample)
 end
 local function oldestFirst(a,b)
@@ -655,9 +678,9 @@ local function mergeTarget(orders,draft)
     local key,best=itemKey(draft)
     for _,o in ipairs(orders) do
         if o.stage==1 and not o.sample and not o.guild and o.customer==draft.customer
-            and itemKey(o)==key and (o.note or "")==draft.note
+            and itemKey(o)==key
             and (o.partial~=false)==draft.partial and o.qty+draft.qty<=9999
-            and (not best or o.posted<best.posted) then
+            and (not best or o.posted<best.posted or (o.posted==best.posted and o.root<best.root)) then
             best=o
         end
     end
@@ -704,7 +727,7 @@ local function orderDialog(w,data,refresh,examples,request)
     qty:SetJustifyH("CENTER")
     local note=field(28,184,431,120)
     local title=textAt(f,"GameFontNormalLarge",89,59,368)
-    textAt(f,"GameFontNormal",25,165,200):SetText("Comment")
+    local caption=textAt(f,"GameFontNormal",25,165,365)
     local comment=textAt(f,"GameFontHighlight",25,184,438)
     comment:SetWordWrap(true)
     comment:SetHeight(44)
@@ -716,6 +739,24 @@ local function orderDialog(w,data,refresh,examples,request)
     hint:SetText("Item name or enchant • drag an item here")
     local rebuild,lookup,menu=itemSearch(f,name,qty,note,data,examples)
     local current,editing,confirming
+    local page,history=1,nil
+    local function showComment(stamp)
+        local entry=history and history[page]
+        if not entry then
+            caption:SetText("Comment")
+            comment:SetText("|cff998877No comment|r")
+            return
+        end
+        caption:SetText("Comments "..page.."/"..#history.."   •   "..current.customer..
+            "   •   "..duration(stamp-entry.at).."   •   ×"..entry.qty)
+        comment:SetText(entry.text)
+    end
+    local function turn(delta)
+        page=(page-1+delta)%#history+1
+        showComment(now())
+    end
+    local prev=button(f,395,158,32,"<",function() turn(-1) end)
+    local nextPage=button(f,430,158,32,">",function() turn(1) end)
     local slider=quantitySlider(f,130,125,161)
     local range=textAt(f,"GameFontHighlightSmall",130,147,330)
     range:SetText("Slider up to 500  •  Type up to 9999")
@@ -771,6 +812,7 @@ local function orderDialog(w,data,refresh,examples,request)
     local timing={}
     for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),239,153,"CENTER") end
     local function updateTiming(stamp)
+        if current and not editing then showComment(stamp) end
         if current then
             local o=current
             info:SetText(o.customer..(o.crafter and " > "..o.crafter or "")..
@@ -785,6 +827,11 @@ local function orderDialog(w,data,refresh,examples,request)
     end
     local primary,secondary,edit,duplicate
     local function open(o,mode)
+        if not mode or mode=="new" then page=1 end
+        history=commentsFor(data,o)
+        local selected=history and history[page]
+        if not mode and history and #history>1 then prev:Show() nextPage:Show()
+        else prev:Hide() nextPage:Hide() end
         current,editing,confirming = o,mode~=nil,false
         menu:Hide()
         mask:Show()
@@ -797,7 +844,7 @@ local function orderDialog(w,data,refresh,examples,request)
         heading:SetText(creating and "New Order" or ((o.sample and "Sample " or "").."#"..o.id.."   "..B.columns[o.stage]))
         if creating then info:SetText("Requested by "..UnitName("player")) end
         name:SetText(o and o.item or "")
-        note:SetText(o and o.note or "")
+        note:SetText(selected and selected.text or "")
         name:SetCursorPosition(0)
         note:SetCursorPosition(0)
         limit=editing and 9999 or o.qty
@@ -817,6 +864,7 @@ local function orderDialog(w,data,refresh,examples,request)
             fixed:Show()
         end
         if editing then
+            caption:SetText(selected and ("Comment "..page.."/"..#history) or "Comment")
             name:Show()
             note:Show()
             title:Hide()
@@ -836,7 +884,6 @@ local function orderDialog(w,data,refresh,examples,request)
             icon:SetTexture(orderIcon(o))
             title:SetText(o.item)
             title:Show()
-            comment:SetText(o.note and o.note~="" and o.note or "|cff998877No comment|r")
             comment:Show()
             partial:Hide()
             primary:SetText(B.actions[o.stage])
@@ -862,9 +909,11 @@ local function orderDialog(w,data,refresh,examples,request)
             local draft=draftFor(item,amount)
             local target=not o and merge:GetChecked() and mergeTarget(data.orders,draft)
             if target then
+                local stamp=now()
+                addComment(data,target.root,draft.note,amount,stamp)
                 target.qty=target.qty+amount
                 target.additions=target.additions or {}
-                table.insert(target.additions,{at=now(),qty=amount})
+                table.insert(target.additions,{at=stamp,qty=amount})
                 mask:Hide()
                 refresh(target)
                 say("Added "..amount.." to #"..target.id..". Open: "..target.qty)
@@ -882,7 +931,18 @@ local function orderDialog(w,data,refresh,examples,request)
                     end
                 end
             end
-            o.item,o.qty,o.note=item,amount,draft.note
+            local entry=current and history and history[page]
+            if entry then
+                local text=draft.note:match("^%s*(.-)%s*$")
+                if text~=entry.text then
+                    table.remove(history,page)
+                    if #history==0 then data.comments[o.root]=nil end
+                    addComment(data,o.root,text,entry.qty,entry.at)
+                end
+            else
+                addComment(data,o.root,draft.note,amount,current and now() or o.posted)
+            end
+            o.item,o.qty=item,amount
             o.partial,o.itemID,o.icon=draft.partial,draft.itemID,draft.icon
         else
             if not first and o.stage==1 and not confirming then
@@ -1077,7 +1137,14 @@ local function createBoard()
         end
         GameTooltip:AddLine("#"..o.id.."  ·  "..B.columns[o.stage],1,1,1)
         if o.sample then GameTooltip:AddLine("Sample • resets on reload") end
-        if o.note and o.note~="" then GameTooltip:AddLine(o.note,1,.9,.65,true) end
+        local comments=commentsFor(data,o)
+        if comments then
+            for i=1,math.min(3,#comments) do
+                local entry=comments[i]
+                GameTooltip:AddLine("×"..entry.qty.."  "..entry.text,1,.9,.65,true)
+            end
+            if #comments>3 then GameTooltip:AddLine("+"..(#comments-3).." more in details") end
+        end
         if o.root~=o.id then GameTooltip:AddLine(B.part.." #"..o.root) end
         GameTooltip:AddDoubleLine(B.customer,o.customer)
         if o.crafter then GameTooltip:AddDoubleLine(B.crafter,o.crafter) end
@@ -1137,6 +1204,8 @@ local function createBoard()
         for j,c in ipairs(col.slots) do
             local o = col.items[col.offset+j]
             c.order = o
+            if commentsFor(data,o) then c.scroll:Show() c.name:SetWidth(169)
+            else c.scroll:Hide() c.name:SetWidth(190) end
             if o and o.members then
                 c.edge:SetColorTexture(.47,.56,.63,1)
                 c.icon:SetTexture(orderIcon(o))
@@ -1241,6 +1310,10 @@ local function createBoard()
             c.glow:SetDrawLayer("ARTWORK",2)
             c.glow:Hide()
             c.name = textAt(c,"GameFontNormal",58,4,190)
+            c.scroll=c:CreateTexture(nil,"OVERLAY")
+            c.scroll:SetTexture("Interface\\Icons\\INV_Scroll_03")
+            c.scroll:SetPoint("TOPRIGHT",-5,-3)
+            c.scroll:SetSize(16,16)
             c.qty = textAt(c,"NumberFontNormal",3,34,44,"RIGHT")
             c.people = textAt(c,"GameFontHighlightSmall",58,23,190)
             c.tag = textAt(c,"GameFontNormalSmall",58,44,87)

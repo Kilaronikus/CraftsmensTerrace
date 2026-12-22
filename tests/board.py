@@ -336,7 +336,7 @@ action(7,"Mark as Ready"); stamp=stamp+80
 action(13,"Duplicate"); click("Create Order")
 action(13,"Confirm Receipt")
 stamp=stamp+25; board:OnUpdate(1); assert(o.stage==5 and o.archived==o.finished and o.finished-o.posted==80 and not slots[13].visible)
-assert(#data.orders==2 and slots[1].order.id~=o.id and slots[1].order.note=="Test")
+assert(#data.orders==2 and slots[1].order.id~=o.id and data.comments[slots[1].order.root][1].text=="Test")
 action(1,"Cancel Order"); assert(slots[1].visible); click("Cancel Order"); assert(not slots[1].visible)
 """)
 w.execute("""
@@ -452,7 +452,11 @@ click("Create Order"); action(1,"Take Order")
 assert(slots[7].order.qty==90 and slots[7].order.partial==false)
 """)
 store=w.globals().CraftsmensTerraceDB.localBoards.me
-plain=dict(store); plain['orders']=[dict(row) for row in store.orders.values()]
+def snapshot(value):
+    if hasattr(value, 'items'):
+        return {k:snapshot(v) for k,v in value.items()}
+    return value
+plain=snapshot(store)
 z=run('return 0','return true',True,False,dict(localBoards={"me":plain}))
 z.execute(ui.replace('stamp=100000','stamp=100500'))
 z.execute("""
@@ -492,10 +496,11 @@ stamp=stamp+10; create(10)
 local newer=slots[1].order
 assert(newer.posted==stamp and newer.root~=base.root and newer.qty==10)
 create(2,"Different")
+assert(newer.qty==12 and slots[1].scroll.visible)
 create(3,"",false)
-assert(slots[1].order.qty==3 and slots[2].order.qty==2 and newer.qty==10)
+assert(slots[1].order.qty==3 and not slots[1].scroll.visible and slots[2].order==newer)
 grouping:SetChecked(true); grouping:OnClick()
-assert(slots[1].order.qty==3 and slots[2].order.qty==2 and slots[3].order==newer)
+assert(slots[1].order.qty==3 and slots[2].order==newer)
 assert(slots[7].order.qty==35 and slots[7].order.parts and not slots[7].order.members)
 local tip={}
 function GameTooltip:AddDoubleLine(label,value) tip[label]=value end
@@ -513,9 +518,40 @@ stamp=stamp+6
 part(13,"Confirm Receipt",22)
 assert(work.stage==5 and slots[13].order.qty==3 and slots[13].phase.text=="00:00:06")
 assert(slots[7].order.qty==10)
-create(9999,"Limit"); create(1,"Limit"); assert(slots[1].order.qty==1 and slots[2].order.qty==9999)
+create(9999,"Limit"); create(1,"Limit"); assert(newer.qty==13 and slots[1].order.qty==9999)
 """)
 print("Merge, new root, opt-out, limits, grouping and stats passed")
+w.execute("""
+function potions(n,text)
+ click("+ New Order"); fields[1]:SetText("Healing Potion")
+ fields[2]:SetText(tostring(n)); fields[3]:SetText(text); click("Create Order")
+end
+local data=CraftsmensTerraceDB.localBoards.me
+potions(110,"Raid")
+local root=slots[1].order
+stamp=stamp+60; potions(17,"Alts")
+assert(slots[1].order==root and root.qty==127 and root.posted==stamp-60)
+local list=data.comments[root.root]
+assert(#list==2 and list[1].qty==110 and list[2].qty==17 and list[2].at==stamp)
+potions(3,"  Alts "); potions(1,"  ")
+assert(#list==2 and list[2].qty==20 and root.qty==131)
+slots[1]:OnMouseUp("LeftButton")
+assert(buttons[">"].visible)
+click(">"); click("Edit"); assert(fields[3].text=="Alts")
+fields[3]:SetText("Alt raid"); click("Save")
+assert(list[1].text=="Raid" and list[2].text=="Alt raid" and list[2].qty==20)
+part(1,"Take Order",30)
+assert(slots[7].scroll.visible and slots[1].scroll.visible)
+part(7,"Release Order",30)
+assert(root.qty==131 and #list==2 and list[1].qty==110)
+""")
+reload_state=snapshot(w.globals().CraftsmensTerraceDB.localBoards.me)
+check=run("return 0","return true",True,False,dict(localBoards={"me":reload_state}))
+check.execute(ui+"""
+local list=CraftsmensTerraceDB.localBoards.me.comments[slots[1].order.root]
+assert(slots[1].scroll.visible and #list==2 and list[2].text=="Alt raid" and list[2].qty==20)
+""")
+print("Comment history, paging, editing, split, release and reload passed")
 # Verify multi-customer demo groups, collapse and independent persistence.
 demo=run("return 0","return true",True,False)
 demo.execute(ui)
@@ -557,8 +593,14 @@ def work_board(records, grouped=False, serial=3):
 oldest = dict(id="L0004-P2", root="L0004", stage=2, qty=20, kind=1, item="Healing Potion",
               customer="Sarinn", crafter="Sarinn", posted=99000, accepted=99937)
 latest = dict(oldest, id="L0004-P3", qty=15, accepted=99956)
+legacy_notes=work_board([dict(latest,note="COD"),dict(oldest,note="COD")])
+legacy_notes.execute("""
+local data=CraftsmensTerraceDB.localBoards.me
+assert(data.comments.L0004[1].qty==35 and #data.comments.L0004==1 and not data.orders[1].note)
+assert(slots[7].scroll.visible and slots[7].order.qty==35)
+""")
 for change in (dict(crafter="Jaina"), dict(root="L0005"), dict(customer="Uther"),
-               dict(note="COD"), dict(item="Mana Potion"), dict(partial=False)):
+               dict(item="Mana Potion"), dict(partial=False)):
     case = work_board([dict(latest, **change), oldest])
     case.execute("assert(slots[7].order.qty==15 and slots[8].order.qty==20)")
 

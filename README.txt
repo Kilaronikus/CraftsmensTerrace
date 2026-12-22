@@ -16,8 +16,12 @@ Disable partial fulfillment for whole orders.
 Each split keeps the original posting time and gets a separate ID. Release
 restores a matching open balance of the same order.
 Merge with existing order adds to the oldest compatible Open card. Check the
-preview before submitting. Uncheck to keep a separate order. Different notes,
-partial settings or totals over 9999 keep cards separate.
+preview before submitting. Uncheck to keep a separate order. Different partial
+settings or totals over 9999 keep cards separate. Comments do not block merging.
+A scroll marks orders with comments. Use < and > in details to browse them.
+Edit or Duplicate uses the displayed comment. Identical comments share their
+first timestamp and summed quantity. Blank comments are skipped. Quantities
+in the history describe the original requests, not the remaining balance.
 In Progress and Ready automatically show compatible parts of one order for
 one crafter on a single card. Each part keeps its ID and timestamps.
 Partial actions use the oldest acceptance in In Progress or the earliest

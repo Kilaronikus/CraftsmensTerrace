@@ -26,7 +26,10 @@ always cancels the full open balance after a second click. Enter enchantments
 by name and use the comment to arrange materials and a meeting.
 
 **Merge with existing order** adds quantity to a matching Open card and
-preserves its timer. In Progress and Ready each show one card for compatible
+preserves its timer. A scroll marks cards with comments. Browse comments with
+the arrows in order details. Matching comments share their first timestamp
+and summed quantity. Edit or Duplicate uses the selected comment.
+In Progress and Ready each show one card for compatible
 parts of the same order assigned to the same crafter. Partial actions use the
 oldest part in that stage first. Hover to see the individual IDs and timers.
 **Group by Item** optionally folds cards from different customers. Click a

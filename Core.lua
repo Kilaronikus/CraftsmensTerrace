@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.4.0a"
+local prefix, version = "CTerrace01", "0.4.0b"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -2782,7 +2782,7 @@ local function guildFlag(card)
     return flag
 end
 -- Built on first use so catalog controls never take focus from an order.
-function book.window(w,open)
+function book.window(w,open,mode,highlightTab)
     local page=CreateFrame("Frame",nil,w)
     page:SetPoint("TOPLEFT",16,-54)
     page:SetSize(815,484)
@@ -2790,7 +2790,7 @@ function book.window(w,open)
     page:EnableMouse(true)
     fill(page,.085,.062,.044,1)
     parchment(page,2,.18)
-    local mode,filter,chosen="Catalog","*",nil
+    local filter,chosen="*",nil
     local search=CreateFrame("EditBox",nil,page,"InputBoxTemplate")
     search:SetPoint("TOPLEFT",85,-7)
     search:SetSize(350,24)
@@ -2934,7 +2934,7 @@ function book.window(w,open)
                 local active=book.active(t.guid)
                 content[#content+1]={label=(active and "|cff83ff87" or "|cffc0b4a2")..t.name.."|r",
                     right=t.rank>0 and (t.rank.."/"..t.cap) or "",updated=t.at,
-                    click=function() mode="Craftsmen" selectFilter(t.guid) end}
+                    click=function() mode="Craftsmen" highlightTab(mode) selectFilter(t.guid) end}
             end
         else
             content[1]={label="Open a profession to scan recipes."}
@@ -3028,16 +3028,20 @@ function book.window(w,open)
     search:SetScript("OnEscapePressed",function(self) self:ClearFocus() page:Hide() end)
     available:SetScript("OnClick",function() build(true) end)
     button(page,695,6,112,"Clear",function() search:SetText("") available:SetChecked(false) selectFilter("*") end)
-    button(page,5,451,104,"Orders",function() page:Hide() end)
-    for i,label in ipairs({"Catalog","Craftsmen"}) do
-        button(page,8+i*113,451,110,label,function() mode=label search:SetText("") selectFilter("*") end)
+    function page:switchTo(label)
+        search:ClearFocus()
+        if mode~=label then
+            mode,filter,chosen=label,"*",nil
+            search:SetText("")
+        end
+        if self:IsShown() then build(true) else self:Show() end
     end
     details=button(page,654,451,154,"New Order",function()
         if not order then return end
         page:Hide()
         open({item=order.title,qty=1,icon=order.icon,itemID=order.id,spellID=order.spellID},"copy")
     end)
-    page:SetScript("OnHide",function() search:ClearFocus() end)
+    page:SetScript("OnHide",function() search:ClearFocus() highlightTab("Orders") end)
     page:SetScript("OnShow",function() build(false) end)
     local nextPaint,nextActivity=0,GetTime()+15
     page:SetScript("OnUpdate",function()
@@ -3052,6 +3056,55 @@ function book.window(w,open)
     page:Show()
     build(true)
     return page
+end
+
+local tabWidth=46
+local function sideTabs(w,navigate)
+    local tabs={}
+    local function highlightTab(label)
+        for name,tab in pairs(tabs) do
+            local active=name==label
+            tab.icon:SetAlpha(active and 1 or .72)
+            if active then tab.gold:Show() else tab.gold:Hide() end
+        end
+    end
+    for i,spec in ipairs({
+        {"Orders","INV_Misc_Note_01"},
+        {"Catalog","INV_Misc_Book_09"},
+        {"Craftsmen","Trade_BlackSmithing"},
+    }) do
+        local label=spec[1]
+        local tab=CreateFrame("Button",nil,w)
+        tabs[label]=tab
+        tab:SetSize(40,40)
+        tab:SetPoint("TOPLEFT",w,"TOPRIGHT",0,-66-(i-1)*52)
+        local rim=tab:CreateTexture(nil,"BACKGROUND")
+        rim:SetSize(80,80)
+        rim:SetPoint("TOPLEFT",-4,14)
+        rim:SetTexture("Interface\\SpellBook\\SpellBook-SkillLineTab")
+        tab.gold=fill(tab,1,.77,.13,1,-2,"BORDER")
+        tab.icon=tab:CreateTexture(nil,"ARTWORK")
+        tab.icon:SetAllPoints(tab)
+        tab.icon:SetTexture("Interface\\Icons\\"..spec[2])
+        tab.icon:SetTexCoord(.045,.955,.045,.955)
+        local hover=tab:CreateTexture(nil,"HIGHLIGHT")
+        hover:SetAllPoints(tab)
+        hover:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+        hover:SetBlendMode("ADD")
+        tab:SetScript("OnEnter",function(self)
+            GameTooltip:SetOwner(self,"ANCHOR_LEFT")
+            GameTooltip:AddLine(label)
+            GameTooltip:Show()
+        end)
+        local function leave()
+            if GameTooltip:IsOwned(tab) then GameTooltip:Hide() end
+        end
+        tab:SetScript("OnLeave",leave)
+        tab:SetScript("OnHide",leave)
+        tab:SetScript("OnClick",function() leave() navigate(label,highlightTab) end)
+    end
+    highlightTab("Orders")
+    return tabs
 end
 
 local boardNumber=0
@@ -3070,13 +3123,14 @@ local function createBoard()
     local width=28+#B.columns*273
     w:SetSize(width,554)
     local function fit()
-        w:SetScale(math.min(1,(UIParent:GetWidth()-24)/width,(UIParent:GetHeight()-24)/554))
+        w:SetScale(math.min(1,(UIParent:GetWidth()-24)/(width+tabWidth),(UIParent:GetHeight()-24)/554))
     end
     fit()
     w:SetPoint("CENTER",UIParent,"CENTER",tonumber(prefs.x) or 0,tonumber(prefs.y) or 0)
     w:SetFrameStrata("DIALOG")
     w:EnableMouse(true)
     w:SetMovable(true)
+    w:SetClampRectInsets(0,tabWidth,0,0)
     w:SetClampedToScreen(true)
     fill(w,.085,.062,.044,1,6)
     parchment(w,12,.21)
@@ -3390,8 +3444,16 @@ local function createBoard()
     end
     for i=1,#B.columns do makeColumn(i) end
     local browser
-    button(w,438,508,123,"Catalog",function()
-        if browser then browser:Show() else browser=book.window(w,open) end
+    w.sideTabs=sideTabs(w,function(label,highlightTab)
+        if dragging or mask:IsShown() or quantityMask:IsShown() then return end
+        if label=="Orders" then
+            if browser then browser:Hide() end
+        elseif browser then
+            browser:switchTo(label)
+        else
+            browser=book.window(w,open,label,highlightTab)
+        end
+        highlightTab(label)
     end)
     local group=CreateFrame("CheckButton",nil,w,"UICheckButtonTemplate")
     group:SetSize(26,26)

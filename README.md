@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.4.0a** shares new orders and comments automatically over GUILD.
+Version **0.4.0b** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Install
@@ -77,7 +77,8 @@ Hidden or previously learned recipes may remain until observed again.
 ## Guild catalog preview
 
 Open a profession with filters cleared and wait for the scan to finish.
-Choose Catalog on the order board. Pick a profession, search for an item
+Use the right-side tabs for Orders, Catalog and Craftsmen.
+Choose Catalog. Pick a profession, search for an item
 or use Craftsmen to browse one character's recipes. Counts show recent
 Terrace activity / known crafters. Green means a recent addon message or
 your own character. It cannot guarantee that someone is still online.
@@ -89,7 +90,7 @@ ordering a valid item. Use Orders to return to the board.
 Opening your own profession shares your character name and GUID, profession,
 reported skill, output and ingredient IDs and quantities with your guild.
 Bag contents stay local. Other users can retain and relay your last snapshot
-while you are offline. Both sides need 0.4.0a for this feature. The B5 order
+while you are offline. Both sides need 0.4.0a or later for this feature. The B5 order
 protocol is unchanged. The catalog never takes priority over order messages.
 
 Unchanged scans generate no profession update. Changed professions transfer
@@ -197,7 +198,7 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.4.0a for the test.
+not a live roster. Both players should install 0.4.0a or later for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. B5 replies append the board protocol number. Legacy unversioned requests still get a legacy response.

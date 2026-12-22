@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.0a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.0b','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.0a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.0b','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.4.0a'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.4.0b'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
 b.cmd('users')
-assert 'Alice-Forever  v0.4.0a (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.4.0b (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.4.0a' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.4.0b' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -187,7 +187,7 @@ function CreateFrame(kind,key,parent)
  table.insert(elements,f)
  return f
 end
-for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetHeight SetJustifyV SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
+for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetClampRectInsets SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetHeight SetJustifyV SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
 function api:HookScript(key,fn) local prior=self[key]; self[key]=function(...) if prior then prior(...) end; fn(...) end end
 function api:SetTexCoord(...) self.uv={...} end
 function api:SetBackdrop(spec) self.backdrop=spec end
@@ -1120,7 +1120,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.4.0a","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.4.0b","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1586,8 +1586,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.4.0a","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.4.0a","0.9.1")+":5","Future")
+deliver(g,"R"+q[1:].replace("0.4.0b","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.4.0b","0.9.1")+":5","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1625,7 +1625,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.4.0a","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.4.0b","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -1726,7 +1726,14 @@ assert(directory().rank==225 and directory().recipes[123].materials[2450]==2 and
 pump([book_owner,reader],60)
 reader.execute("""
 assert(directory().recipes[123].low==1 and directory().recipes[123].high==2)
-buttons.Catalog:OnClick()
+local tabs=CraftsmensTerraceBoard.sideTabs
+assert(tabs.Orders.gold:IsShown() and not tabs.Catalog.gold:IsShown())
+tabs.Craftsmen:OnClick()
+assert(tabs.Craftsmen.gold:IsShown())
+tabs.Orders:OnClick()
+assert(tabs.Orders.gold:IsShown())
+tabs.Catalog:OnClick()
+assert(tabs.Catalog.gold:IsShown() and not tabs.Orders.gold:IsShown())
 function findRow(label)
  for _,e in ipairs(elements) do
     if e.visible and e.row and e.row.label==label then return e end
@@ -1735,10 +1742,12 @@ end
 assert(findRow("Alchemy") and findRow("Healing Potion").row.right=="1/1")
 findRow("Healing Potion"):OnClick()
 assert(findRow("Briarthorn") and findRow("Healing Potion"))
-buttons.Craftsmen:OnClick()
+tabs.Craftsmen:OnClick()
 findRow("Alchemist"):OnClick()
 buttons["New Order"]:OnClick()
 assert(fields[1].text=="Healing Potion")
+tabs.Catalog:OnClick()
+assert(tabs.Orders.gold:IsShown() and not tabs.Catalog.gold:IsShown())
 buttons["Create Order"]:OnClick()
 assert(slots[1].order.itemID==929 and slots[1].order.customer=="Collector")
 """)

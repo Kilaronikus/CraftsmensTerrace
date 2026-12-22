@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2a','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2a','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2a'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.2 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.2a (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.2' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.2a' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -160,6 +160,11 @@ api={GetFrameLevel=apiLevel}
 function api:SetScript(key,f) self[key]=f end
 function api:SetText(s) self.text=s; if self.kind=="Button" then buttons[s]=self end end
 function api:GetText() return self.text end
+function api:SetWidth(width) self.width=width end
+function api:GetStringWidth()
+    local digits,icons=self.text:gsub("|T.-|t","")
+    return #digits*7+icons*11
+end
 function api:Hide() self.visible=false; if self.OnHide then self:OnHide() end end
 function api:Show() self.visible=true; if self.OnShow then self:OnShow() end end
 function api:IsShown() return self.visible end
@@ -173,8 +178,9 @@ function CreateFrame(kind,key,parent)
  table.insert(elements,f)
  return f
 end
-for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetWidth SetHeight SetJustifyV SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
+for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetHeight SetJustifyV SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
 function api:HookScript(key,fn) local prior=self[key]; self[key]=function(...) if prior then prior(...) end; fn(...) end end
+function api:SetTexCoord(...) self.uv={...} end
 function api:SetRotation(angle) self.angle=angle end
 function api:SetBlendMode(mode) self.blend=mode end
 function api:SetVertexColor(r,g,b,a) self.tint={r,g,b,a} end
@@ -725,7 +731,6 @@ GuildMicroButton={GetNormalTexture=function() return {
     GetTexCoord=function() return .2,.3,.2,.7,.6,.3,.6,.7 end
 } end}
 """+ui.replace("cmd('')", """
-function api:SetTexCoord(...) self.uv={...} end
 function api:SetSize(w,h) self.w,self.h=w,h end
 function api:SetColorTexture(r,g,b,a) self.color={r,g,b,a} end
 cmd('')
@@ -1092,9 +1097,9 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.2","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.3.2a","0.3.0c"),"Daelus")
 g.timer()
-peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Same version: 0/1"))')
+peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
 
 # Reward input, exact copper allocation, merging, UI round trips and replication.
@@ -1112,6 +1117,8 @@ priced(3,"1","100","0")
 assert(#ledger().orders==0)
 priced(3,"1","2","4")
 assert(slots[1].order.reward==10204 and slots[1].coin.visible)
+assert(slots[1].coin.text:gsub("|T.-|t","")=="1 2 4")
+assert(slots[1].coin.text:find("GoldIcon") and slots[1].coin.text:find("SilverIcon") and slots[1].coin.text:find("CopperIcon"))
 act(1,"Edit")
 assert(fields[4].text=="1" and fields[5].text=="2" and fields[6].text=="4")
 fields[6]:SetText("5"); buttons["Save"]:OnClick()
@@ -1172,9 +1179,39 @@ for _,e in ipairs(elements) do
     if e.texture and e.texture:find('TrackingBorder') then
         assert(e.parent==mini); rings=rings+1
     end
-    if e.texture and e.texture:find('QuestBG') then paper=paper+1 end
+    if e.texture and e.texture:find('QuestBG') then assert(e.uv[4]<=.60 and e.tint[4]>=.18); paper=paper+1 end
     if e.parent==mini and e.mask and e.mask.texture:find('PortraitAlphaMask') then maskedIcon=true end
 end
 assert(rings==1 and maskedIcon and paper>=6)
 """)
 print("Parchment layers, ring-free header and masked minimap button passed")
+
+# Full-width price with a note, short copper-only price and reused slots.
+owner.execute("""
+local card=slots[1]
+act(1,"Edit")
+fields[3]:SetText("Deliver by mail")
+fields[4]:SetText("999999"); fields[5]:SetText("99"); fields[6]:SetText("99")
+buttons["Save"]:OnClick()
+assert(card.scroll.visible and card.coin.visible)
+assert(card.coin.text:gsub("|T.-|t","")=="999999 99 99")
+assert(card.name.width+card.coin:GetStringWidth()<=169)
+act(1,"Edit")
+fields[4]:SetText(""); fields[5]:SetText(""); fields[6]:SetText("7")
+buttons["Save"]:OnClick()
+assert(card.coin.text:find("^7|T") and card.coin.text:find("CopperIcon") and not card.coin.text:find("GoldIcon"))
+act(1,"Edit"); fields[6]:SetText(""); buttons["Save"]:OnClick()
+assert(not card.coin.visible and card.name.width==169)
+""")
+print("Inline gold, silver, copper, comment spacing and unpriced card reuse passed")
+
+long_name="Major Healing Potion with an exceptionally long item name"
+long_card=work_board([dict(oldest,item=long_name,reward=9999999999,note="COD")])
+long_card.execute("""
+local card=slots[7]
+assert(card.scroll.visible and card.coin.visible and card.name.text==card.order.item)
+assert(card.name.width>0 and card.name.width+card.coin:GetStringWidth()<=169)
+""")
+group_price=work_board([dict(oldest,reward=10000),dict(latest,reward=505)])
+group_price.execute('assert(slots[7].coin.text:gsub("|T.-|t","")=="1 5 5")')
+print("Long item name and combined part prices passed")

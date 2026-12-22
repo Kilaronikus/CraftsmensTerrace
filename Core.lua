@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.2"
+local prefix, version = "CTerrace01", "0.3.2a"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -68,8 +68,8 @@ local function networkStatus()
     if token then return "Checking..." end
     if net.data and replies>0 then
         local compatible=0
-        for _,v in pairs(peers) do if v==version then compatible=compatible+1 end end
-        if compatible<replies then return "Same version: "..compatible.."/"..replies end
+        for _,v in pairs(peers) do if v==version or v=="0.3.2" then compatible=compatible+1 end end
+        if compatible<replies then return "Compatible: "..compatible.."/"..replies end
     end
     if replies>0 then return "Replies: "..replies end
     if incoming()>0 then return "Incoming only" end
@@ -300,8 +300,9 @@ local function parchment(parent,inset,alpha)
     paper:SetPoint("TOPLEFT",inset,-inset)
     paper:SetPoint("BOTTOMRIGHT",-inset,inset)
     paper:SetTexture("Interface\\QuestFrame\\QuestBG")
-    paper:SetTexCoord(.06,.54,.06,.74)
-    paper:SetVertexColor(.8,.68,.5,alpha)
+    -- QuestBG fades into transparent padding below the torn paper edge.
+    paper:SetTexCoord(.04,.56,.04,.60)
+    paper:SetVertexColor(.86,.72,.53,alpha)
 end
 local function textAt(parent,font,x,y,width,align)
     local label = parent:CreateFontString(nil,"OVERLAY",font)
@@ -764,6 +765,29 @@ local function money(copper)
     if not copper or copper==0 then return "0c" end
     if GetCoinTextureString and copper<=2147483647 then return GetCoinTextureString(copper,13) end
     return string.format("%dg %ds %dc",math.floor(copper/10000),math.floor(copper/100)%100,copper%100)
+end
+-- Compact, exact denominations. Leave the name all space not used by coins.
+local function cardReward(card,copper,hasNote)
+    local width=hasNote and 169 or 190
+    local label=card.coin
+    if not copper or copper<=0 then
+        label:Hide()
+        card.name:SetWidth(width)
+        return
+    end
+    local parts={}
+    local function add(n,metal)
+        if n>0 then
+            parts[#parts+1]=n.."|TInterface\\MoneyFrame\\UI-"..metal.."Icon:11:11|t"
+        end
+    end
+    add(math.floor(copper/10000),"Gold")
+    add(math.floor(copper/100)%100,"Silver")
+    add(copper%100,"Copper")
+    label:SetText(table.concat(parts," "))
+    label:SetPoint("TOPRIGHT",hasNote and -24 or -6,-5)
+    label:Show()
+    card.name:SetWidth(math.max(24,width-math.ceil(label:GetStringWidth())-6))
 end
 local function sameRate(a,b)
     return (a.reward or 0)*b.qty==(b.reward or 0)*a.qty
@@ -1423,7 +1447,7 @@ local function merchantFrame(mask,width,height)
     f:SetSize(width,height)
     f:SetPoint("CENTER")
     fill(f,.087,.062,.041,1,6)
-    parchment(f,10,.10)
+    parchment(f,10,.18)
     if f.SetBackdrop then
         f:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",
             edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=26,
@@ -2100,7 +2124,7 @@ local function createBoard()
     w:SetMovable(true)
     w:SetClampedToScreen(true)
     fill(w,.085,.062,.044,1,6)
-    parchment(w,12,.12)
+    parchment(w,12,.21)
     if w.SetBackdrop then
         w:SetBackdrop({edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=28})
         w:SetBackdropBorderColor(1,.82,.53,1)
@@ -2246,12 +2270,7 @@ local function createBoard()
             end
             local hasNote=commentsFor(data,o)
             if hasNote then c.scroll:Show() else c.scroll:Hide() end
-            local paid=o and (o.reward or 0)>0
-            if paid then
-                c.coin:SetPoint("TOPRIGHT",hasNote and -24 or -6,-4)
-                c.coin:Show()
-            else c.coin:Hide() end
-            c.name:SetWidth((hasNote and 169 or 190)-(paid and 17 or 0))
+            cardReward(c,o and o.reward,hasNote)
             if o and o.members then
                 c.icon:SetTexture(orderIcon(o))
                 c.name:SetText((o.expanded and "[-] " or "[+] ")..(o.sample and "[Demo] " or "")..o.item)
@@ -2319,7 +2338,7 @@ local function createBoard()
         p:SetSize(265,438)
         fill(p,.32,.24,.14,1)
         fill(p,.044,.038,.032,1,1,"BORDER")
-        parchment(p,2,.10)
+        parchment(p,2,.24)
         strip(p,2,2,261,32,.15,.111,.073,"ARTWORK")
         strip(p,2,34,261,1,.54,.37,.15,"ARTWORK")
         local col = {index=i,offset=0,items={},slots={},frame=p,expanded={}}
@@ -2358,9 +2377,9 @@ local function createBoard()
             c.scroll:SetTexture("Interface\\Icons\\INV_Scroll_03")
             c.scroll:SetPoint("TOPRIGHT",-5,-3)
             c.scroll:SetSize(16,16)
-            c.coin=c:CreateTexture(nil,"OVERLAY")
-            c.coin:SetSize(13,13)
-            c.coin:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon")
+            c.coin=c:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+            c.coin:SetWordWrap(false)
+            c.coin:SetJustifyH("RIGHT")
             c.qty = textAt(c,"NumberFontNormal",3,34,44,"RIGHT")
             c.people = textAt(c,"GameFontHighlightSmall",58,23,190)
             c.tag = textAt(c,"GameFontNormalSmall",58,44,87)

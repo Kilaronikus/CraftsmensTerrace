@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.3.2 | Forever 16001
+Craftsmen's Terrace 0.3.2a | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -44,7 +44,7 @@ Gold borders and purple flags mark guild cards at the top of each column.
 Guild and personal cards stay separate. Duplicates start as personal orders.
 Check /cterrace debug for the detected guild role. The flag sets priority.
 Total reward is optional. Enter gold, silver and copper for the whole order.
-Hover over a coin-marked card or open it to see the selected amount.
+Card headers show the exact amount. Open a card to preview a partial reward.
 Split amounts round down. The balance retains spare copper. Pay manually.
 New quantities merge only when unit prices match.
 White time always starts at publication. Gold shows the current stage.
@@ -59,7 +59,7 @@ Drag them between adjacent columns just like local orders. Demo changes reset
 on /reload, and do not create saved orders.
 Guild mode shares all new orders and comments, including personal orders.
 Local history and samples stay private. The board updates while closed.
-Version 0.3.2 requires B4 peers. The customer imports active 0.3.0c orders.
+Versions 0.3.2 and 0.3.2a use B4. The customer imports active 0.3.0c orders.
 Any client with a copy can share it while the customer is offline.
 Provisional claims may shrink after sync. Check chat for adjustments.
 Guildmates can recover the entire history, including prior comments.
@@ -80,6 +80,7 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.3.2a - stronger parchment, full column coverage and inline prices.
 Changelog 0.3.2 - optional total reward, parchment and icon adjustments.
 Changelog 0.3.1 - replicated event journal and offline fulfillment.
 Changelog 0.3.0c - share orders even when Forever hides the realm name.

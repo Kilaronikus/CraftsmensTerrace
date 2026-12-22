@@ -664,6 +664,18 @@ local function mergeTarget(orders,draft)
     return best
 end
 
+-- Only the order slider rounds quantities. Text and +/- retain exact values.
+local batchMax,travel=500,1000
+local curve=math.log(1+(batchMax-1)/10)
+local function batchQuantity(position)
+    local n=1+10*(math.exp(curve*position/travel)-1)
+    local step=n<=20 and 1 or n<=50 and 5 or n<=100 and 10 or n<=200 and 20 or 50
+    return math.min(batchMax,math.floor(n/step+.5)*step)
+end
+local function batchPosition(n)
+    return math.floor(travel*math.log(1+(math.min(n,batchMax)-1)/10)/curve+.5)
+end
+
 local function orderDialog(w,data,refresh,examples,request)
     local mask = CreateFrame("Frame",nil,w)
     mask:SetAllPoints(w)
@@ -705,22 +717,23 @@ local function orderDialog(w,data,refresh,examples,request)
     local rebuild,lookup,menu=itemSearch(f,name,qty,note,data,examples)
     local current,editing,confirming
     local slider=quantitySlider(f,130,125,161)
+    local range=textAt(f,"GameFontHighlightSmall",130,147,330)
+    range:SetText("Slider up to 500  •  Type up to 9999")
     local limit,busy=9999,false
-    local function setAmount(n,typing)
+    local function setAmount(n,source)
         if busy then return end
         busy=true
         n=math.min(limit,math.max(1,math.floor(n+.5)))
-        if not typing then qty:SetText(tostring(n)) end
-        -- Give small batches more travel on the 1..9999 creation slider.
-        slider:SetValue(editing and math.sqrt(n)*100 or n)
+        if source~=qty then qty:SetText(tostring(n)) end
+        if source~=slider then slider:SetValue(editing and batchPosition(n) or n) end
         busy=false
     end
     slider:SetScript("OnValueChanged",function(_,v)
-        setAmount(editing and (v/100)^2 or v)
+        setAmount(editing and batchQuantity(v) or v,slider)
     end)
     qty:SetScript("OnTextChanged",function()
         local n=tonumber(qty:GetText())
-        if n then setAmount(n,true) end
+        if n then setAmount(n,qty) end
     end)
     local minus=button(f,301,123,34,"-",function() setAmount((tonumber(qty:GetText()) or 1)-1) end)
     local plus=button(f,426,123,34,"+",function() setAmount((tonumber(qty:GetText()) or 0)+1) end)
@@ -789,11 +802,12 @@ local function orderDialog(w,data,refresh,examples,request)
         note:SetCursorPosition(0)
         limit=editing and 9999 or o.qty
         busy=true
-        slider:SetMinMaxValues(editing and 100 or 1,editing and 10000 or math.max(2,limit))
+        slider:SetMinMaxValues(editing and 0 or 1,editing and travel or math.max(2,limit))
         busy=false
         setAmount(o and o.qty or 1)
         local adjustable=editing or (limit>1 and o.partial~=false)
         quantity:SetText(editing and "Quantity" or (adjustable and ("Qty / "..limit) or "Quantity"))
+        if editing then range:Show() else range:Hide() end
         for _,control in ipairs({slider,minus,plus,qty}) do
             if adjustable then control:Show() else control:Hide() end
         end

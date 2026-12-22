@@ -19,7 +19,8 @@ Restart the client for a new installation.
 3. Drag a card from **Open** to **In Progress**, choose a quantity and accept.
 4. Move finished items to **Ready**. Select **Confirm Receipt** to archive them.
 
-Use the slider, +/- buttons or keyboard to choose a quantity. Inside a card,
+New Order and Edit use a progressive slider from 1 to 500. Type a quantity
+up to 9999 or use +/- for single-unit adjustments. Inside a card,
 the selected amount applies directly to the next action. **Cancel Order**
 always cancels the full open balance after a second click. Enter enchantments
 by name and use the comment to arrange materials and a meeting.

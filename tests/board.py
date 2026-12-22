@@ -300,14 +300,29 @@ for _,q in ipairs({"0","-10","1.2","1e3","10000"}) do
  fields[2]:SetText(q); click("Create Order"); assert(#data.orders==0)
 end
 assert(not buttons.Supply and not buttons.Craft and not buttons.Service)
-orderSlider:SetValue(500); assert(fields[2].text=="25")
+local seen,last={},0
+for pos=0,1000 do
+ orderSlider:SetValue(pos)
+ local n=tonumber(fields[2].text)
+ local step=n<=20 and 1 or n<=50 and 5 or n<=100 and 10 or n<=200 and 20 or 50
+ assert(n>=last and n>=1 and n<=500 and n%step==0)
+ seen[n],last=true,n
+end
+for i=1,20 do assert(seen[i]) end
+for _,n in ipairs({25,50,60,90,100,120,180,200,250,300,350,400,450,500}) do assert(seen[n]) end
+orderSlider:SetValue(311); assert(fields[2].text=="25")
 click("+"); assert(fields[2].text=="26")
 click("-"); assert(fields[2].text=="25")
-orderSlider:SetValue(10000); click("+"); assert(fields[2].text=="9999")
+orderSlider:SetValue(1000); click("+"); assert(fields[2].text=="501")
+fields[2]:SetText("9999"); fields[2]:OnTextChanged(true); click("+"); assert(fields[2].text=="9999")
 fields[2]:SetText("20"); fields[3]:SetText("Test"); click("Create Order")
 local o=slots[1].order; assert(o.item=="Healing Potion" and o.kind==nil and o.qty==20)
-action(1,"Edit"); fields[2]:SetText("29"); fields[2]:OnTextChanged(true)
-assert(math.abs(orderSlider.val-math.sqrt(29)*100)<1)
+action(1,"Edit"); fields[2]:SetText("957"); fields[2]:OnTextChanged(true)
+assert(orderSlider.val==1000 and fields[2].text=="957")
+click("Save"); assert(o.qty==957)
+action(1,"Edit"); assert(orderSlider.val==1000 and fields[2].text=="957")
+fields[2]:SetText("29"); fields[2]:OnTextChanged(true)
+assert(orderSlider.val<1000 and fields[2].text=="29")
 click("+"); click("Save"); assert(o.qty==30)
 slots[1]:OnMouseUp("LeftButton")
 click("+"); assert(fields[2].text=="30")

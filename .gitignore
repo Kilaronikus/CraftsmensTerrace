@@ -1,0 +1,11 @@
+*.zip
+*.bak
+*.log
+WTF/
+SavedVariables/
+.env
+.env.*
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

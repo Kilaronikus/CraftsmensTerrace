@@ -1,0 +1,48 @@
+Craftsmen's Terrace 0.2.2a | Forever 16001
+Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
+/cterrace or /craftsmen toggles the local board. Esc closes it.
+Drag the title, scroll each column with the wheel, hover to see related parts.
+New Order accepts plain text and a quantity from 1 to 9999. Click a card with
+either mouse button for its actions. One character can test both roles locally.
+Allow partial fulfillment is on by default. For quantities above one, choose
+how many to take, release, mark ready, send back to work or confirm. Use the
+slider, enter a whole number or select Max. Accept applies the change.
+Cancel leaves the order untouched. Disable partial fulfillment for whole orders.
+Each split keeps the original posting time and gets a separate ID. Release
+restores a matching open balance of the same order. Other orders stay separate.
+Type the start of a name to see up to six matches from bags, past orders and
+examples. Click a suggestion or press Enter for the first match. Tab keeps
+your text. You can also drop a bag item onto the order name field.
+Drag local cards to a highlighted adjacent column. Confirm receipt to finish.
+My Orders filters by customer or crafter. It hides all sample cards.
+White time always starts at publication. Gold shows the current stage.
+Release clears the current attempt. Taking again starts a fresh work timer.
+Back to Work retains the acceptance time, including time spent in Ready.
+Open orders can be edited or cancelled. Release returns an order to Open.
+Confirm Receipt on Ready sends the order straight to the hidden archive.
+Previously completed orders are archived automatically. Duplicate is available
+on active local cards. History is not yet available.
+Orders are saved by character. Show Samples adds interactive [Demo] cards.
+Drag them between adjacent columns just like local orders. Demo changes reset
+on /reload, and do not create saved orders.
+No orders are sent to the guild.
+Active timers use the original publication time. Completed durations stay fixed.
+/cterrace debug opens the diagnostic snapshot. Ctrl+C copies it. Esc closes it.
+Prefix registered uses the client check when available. Otherwise it uses
+the registration result (true, Success or DuplicatePrefix).
+/cterrace test replaces the local sample. Note its ID and current Loads.
+Use /reload and reopen /cterrace debug. Expect the same ID, Persistence = restored,
+SavedVariables = loaded and Loads increased by one. No guild is required.
+/cterrace ping checks guild peers. Wait 10 seconds, then /cterrace users.
+/cterrace sync only tests the request/response path. No orders are sent.
+/cterrace clearlogs resets counters. No chat text or peer names in the report.
+Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.2.2a - partial fulfillment, linked parts and quantity selection.
+Changelog 0.2.1c - three columns, automatic archiving and work timers per attempt.
+Changelog 0.2.1b - interactive samples and synchronized card, tooltip and detail timers.
+Changelog 0.2.1a - merchant styling, drag and drop, suggestions, filters and timers.
+Changelog 0.2.1 - local creation, editing, lifecycle and per-character storage.
+Changelog 0.2.0a - quest-style parchment, inventory slots and opaque panels.
+Changelog 0.2.0 - four-column board preview, timers and related order highlights.
+Changelog 0.1.1 - prefix verification, enum results and local reload checks.
+Changelog 0.1.0 - initial English diagnostics and peer discovery.

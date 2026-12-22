@@ -8,7 +8,7 @@ def run(r,check,expected,enum=True,old=None):
     function CreateFrame()
       return setmetatable({
         RegisterEvent=function(_,e) events[e]=true end,
-        SetScript=function(_,e,f) if e=="OnEvent" then fire=f end end,
+        SetScript=function(_,e,f) if e=="OnEvent" then fire=f elseif e=="OnUpdate" then networkTick=f end end,
         CreateTexture=CreateFrame, CreateFontString=CreateFrame,
         SetText=function(_,s) report=s end
       },{__index=function() return function() end end})
@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0b','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0b','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.0a'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.0b'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.0a (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.0b (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.0a' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.0b' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -860,3 +860,114 @@ slots[7]:OnMouseUp("LeftButton")
 assert(slots[8].order.qty==35 and slots[9].order.qty==15)
 """)
 print("FIFO by active stage, reload, release, identity and nested grouping passed")
+# Separate clients with independent clocks, frame trees and SavedVariables.
+def guild_client(player, saved=None, closed=False):
+    vm=run("return 0","return true",True,False,saved)
+    g=vm.globals()
+    g.player=player
+    before,after=ui.split("cmd('')",1)
+    vm.execute(before+"""
+    function UnitName() return player end
+    function UnitGUID() return "Player-123-"..player end
+    guild="Terrace"
+    function GetGuildInfo() return guild end
+    function GetNormalizedRealmName() return "Forever" end
+    function IsInGuild() return guild~=nil end
+    clock=0; out={}
+    function GetTime() return clock end
+    function step(dt) clock=clock+dt; stamp=math.floor(100000+clock); networkTick(nil,dt) end
+    C_ChatInfo.SendAddonMessage=function(p,m,c)
+        assert(#m<=250 and p=="CTerrace01" and c=="GUILD")
+        if sendCode==0 then out[#out+1]=m end
+        return sendCode
+    end
+    fire(nil,"PLAYER_LOGIN")
+    function ledger() return CraftsmensTerraceDB.guildBoards["Forever/"..guild.."/"..UnitGUID()] end
+    function openBoard()
+        cmd('')
+    """+after+"""
+        fields={}
+        for _,e in ipairs(elements) do
+            if e.kind=="EditBox" and (e.OnReceiveDrag or not e.OnEnterPressed) then table.insert(fields,e) end
+        end
+    end
+    function create(n,text)
+        buttons["+ New Order"]:OnClick()
+        fields[1]:SetText("Healing Potion")
+        fields[2]:SetText(tostring(n))
+        fields[3]:SetText(text or "")
+        buttons["Create Order"]:OnClick()
+    end
+    function act(i,key,n)
+        slots[i]:OnMouseUp("LeftButton")
+        if n then fields[2]:SetText(tostring(n)) end
+        buttons[key]:OnClick()
+    end
+    """)
+    if not closed: g.openBoard()
+    return vm
+
+def pump(clients,ticks=32,drop=None):
+    for _ in range(ticks):
+        for vm in clients:
+            g=vm.globals()
+            g.step(.25)
+            for msg in g.out.values():
+                for other in clients:
+                    if not drop or not drop(g.player,other.globals().player,msg):
+                        deliver(other.globals(),msg,g.player)
+            g.out=vm.table()
+
+customer=guild_client('Daelus',dict(localBoards={'Player-123-Daelus':dict(serial=1,orders=[fake])}))
+worker=guild_client('Sarinn',closed=True)
+rival=guild_client('Arthur')
+clients=[customer,worker,rival]
+pump(clients,8)
+customer.execute('assert(#ledger().orders==0); create(30,string.rep("зілля ~ % ",11))')
+pump(clients)
+worker.execute('assert(not board and #ledger().orders==1); openBoard(); assert(slots[1].order.qty==30)')
+for vm in clients:
+    vm.execute('assert(ledger().comments[slots[1].order.root][1].text==string.rep("зілля ~ % ",11):sub(1,-2))')
+customer.execute("cmd('')")
+worker.execute('act(1,"Take Order",15)')
+rival.execute('act(1,"Take Order",15)')
+pump(clients)
+for vm in clients:
+    vm.execute('assert(slots[1].order.qty==15 and slots[7].order.qty==15 and slots[7].order.crafter=="Sarinn")')
+worker.execute('act(7,"Mark as Ready",10)')
+pump(clients)
+customer.execute('cmd(""); assert(slots[13].order.qty==10); act(13,"Confirm Receipt",10)')
+pump(clients)
+for vm in clients:
+    vm.execute('assert(not slots[13].visible and slots[7].order.qty==5)')
+worker.execute('act(7,"Release Order",5)')
+pump(clients)
+for vm in clients: vm.execute('assert(slots[1].order.qty==20 and not slots[7].visible)')
+customer.execute('create(7,"recovery")')
+pump(clients,12,lambda src,dst,msg: dst=="Sarinn")
+worker.execute('assert(slots[1].order.qty==20)')
+pump(clients,310)
+worker.execute('assert(slots[1].order.qty==27)')
+saved=snapshot(worker.globals().CraftsmensTerraceDB)
+customer.execute('act(1,"Cancel Order"); buttons["Cancel Order"]:OnClick()')
+pump([customer,rival])
+worker=guild_client("Sarinn",saved)
+worker.execute('assert(slots[1].order.qty==27)')
+pump([customer,worker],52)
+worker.execute('assert(not slots[1].visible)')
+customer.execute('create(5,"catch-up")')
+pump([customer])
+late=guild_client("Late",closed=True)
+pump([customer,late],52)
+late.execute('assert(#ledger().orders==1 and ledger().orders[1].qty==5)')
+late.execute('guild="Other"; fire(nil,"PLAYER_GUILD_UPDATE"); assert(#ledger().orders==0)')
+print("Guild live orders: closed UI, split, race, receipt, release, packet loss, reload, cancel, join and guild change passed")
+
+# Only one crafter can take the last batch, even with interleaved requests.
+late.execute('guild="Terrace"; fire(nil,"PLAYER_GUILD_UPDATE"); openBoard()')
+pump([customer,late,worker])
+for vm in [worker,late]: vm.execute('act(1,"Take Order",5)')
+pump([customer,late,worker])
+for vm in [customer,late,worker]:
+    vm.execute('assert(not slots[1].visible and slots[7].order.qty==5 and slots[7].order.crafter=="Late")')
+print("Contested last batch passed")

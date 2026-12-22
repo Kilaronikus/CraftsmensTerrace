@@ -1,6 +1,6 @@
-Craftsmen's Terrace 0.3.0a | Forever 16001
+Craftsmen's Terrace 0.3.0b | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
-/cterrace or /craftsmen toggles the local board. Esc closes it.
+/cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
 Drag it around the rim. /cterrace minimap reset restores the default position.
 Drag the title, scroll each column with the wheel, hover to see related parts.
@@ -37,23 +37,26 @@ Type any part of a name. Scroll or use Up/Down, then Enter to select a match.
 Hover to inspect items. The list shows six matches at a time.
 You can also drag a bag item or enter an exact name the client can resolve.
 Unknown names cannot be saved. Edit or cancel old unrecognized orders.
-Drag local cards to a highlighted adjacent column. Confirm receipt to finish.
+Drag cards to a highlighted adjacent column. Confirm receipt to finish.
 My Orders filters by customer or crafter. It hides all sample cards.
 Guild Order is visible to officers and guild leaders in New Order and Edit.
 Gold borders and purple flags mark guild cards at the top of each column.
 Guild and personal cards stay separate. Duplicates start as personal orders.
-Check /cterrace debug for the detected guild role. All orders are still local.
+Check /cterrace debug for the detected guild role. The flag sets priority.
 White time always starts at publication. Gold shows the current stage.
 Release clears the current attempt. Taking again starts a fresh work timer.
 Back to Work retains the acceptance time, including time spent in Ready.
 Open orders can be edited or cancelled. Release returns an order to Open.
 Confirm Receipt on Ready sends the order straight to the hidden archive.
 Previously completed orders are archived automatically. Duplicate is available
-on active local cards. History is not yet available.
+on active cards. History is not yet available.
 Orders are saved by character. Show Samples adds interactive [Demo] cards.
 Drag them between adjacent columns just like local orders. Demo changes reset
 on /reload, and do not create saved orders.
-No orders are sent to the guild.
+Guild mode shares all new orders and comments, including personal orders.
+Local history and samples stay private. The board updates while closed.
+The customer must be online for changes and recovery. Only the customer
+can edit, cancel or confirm receipt. The assigned crafter manages work.
 Active timers use the original publication time. Completed durations stay fixed.
 /cterrace debug opens the diagnostic snapshot. Ctrl+C copies it. Esc closes it.
 Prefix registered uses the client check when available. Otherwise it uses
@@ -65,9 +68,11 @@ One automatic guild check runs four seconds after login or joining a guild.
 /cterrace ping repeats the check. Wait 10 seconds, then /cterrace users.
 Replies show versions from the last check. Incoming requests from the past
 minute appear separately. Self echoes do not count as other clients.
-/cterrace sync only tests the request/response path. No orders are sent.
+Order revisions synchronize on login and every 60-70 seconds for recovery.
+/cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.3.0b - live guild orders, revision checks and automatic recovery.
 Changelog 0.3.0a - guild discovery, version exchange and board status.
 Changelog 0.2.2d - combined work cards and oldest-first partial actions.
 Changelog 0.2.2c - Open order merging, item groups and per-order totals.

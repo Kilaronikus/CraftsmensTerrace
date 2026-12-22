@@ -1,8 +1,8 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.0a** supports local orders with partial fulfillment and guild
-client discovery. Orders and comments stay local.
+Version **0.3.0b** shares new orders and comments automatically over GUILD.
+Both players need 0.3.0b. Check for **Guild orders** in the board header.
 
 ## Install
 
@@ -73,15 +73,38 @@ The checkbox stays hidden if the client cannot verify access. Check
 `/cterrace debug` for the detected role. Guild cards have a gold border and
 a purple flag and appear first in each column. They stay separate from
 personal orders even with **Group by Item** enabled. Duplicates start personal.
-This is a local preview. Guild orders are not yet sent to other players.
+This flag sets priority. Personal orders are also visible to guildmates.
+
+## Live board
+
+The board runs with its window closed. Each customer publishes changes to
+their orders and processes crafter requests against the current revision.
+Only that customer can edit, cancel or confirm receipt. Only the assigned
+crafter can release work, mark it ready or return it to work. Concurrent
+requests for the same revision cannot spend the same quantity twice.
+
+The customer must be online to authorize changes and supply missing data.
+Cached orders may be stale while the customer is offline. Clients exchange
+revision lists on login and every 60–70 seconds to recover missed changes.
+Use `/cterrace sync` to request an early check. No command is needed normally.
+The board assumes unique character names within a single realm. The officer
+flag is checked by the publishing addon. Use this build with trusted guildmates.
+
+Storage is separate per realm, guild and character. Legacy local orders
+remain saved separately. Demo cards and local history are never published.
+Without guild connectivity the **Local** board is separate.
+
+For a two-player test, disable **My Orders** and keep both players online.
+Post a new Healing Potion ×30, take 15 from the other client and mark those
+15 ready. Confirm receipt as the customer. Both boards should show 15 Open.
 
 ## Guild discovery
 
 Four seconds after login or joining a guild, the addon sends one probe on
-CTerrace01. There is no periodic broadcast. Run `/cterrace ping` to repeat.
+CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.0a for the test.
+not a live roster. Both players should install 0.3.0b for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. Legacy unversioned requests still get a legacy response.

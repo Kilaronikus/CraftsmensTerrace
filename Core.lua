@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.4"
+local prefix, version = "CTerrace01", "0.3.4a"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -1031,6 +1031,7 @@ do
                     if at>=(seen.at or 0) then
                         seen.at=at
                         seen.match=f[i+1]==meta.check
+                        seen.witnessed=seen.match
                         if seen.match then data.verified[root]=at end
                     end
                 elseif at>=(seen.peer or 0) then
@@ -1049,9 +1050,10 @@ do
         if net.owns(o) then return "Your order" end
         local seen=evidence[o.root]
         local t=now()
-        if seen and seen.match==false then return "Unverified" end
+        if seen and seen.match==false then return "Conflict" end
         if seen and seen.at and t-seen.at<ttl then
             return "Verified"
+        elseif seen and seen.witnessed then return "Witnessed"
         elseif seen and seen.peer and t-seen.peer<ttl then return "Replicated" end
         return "Unverified"
     end
@@ -1351,7 +1353,13 @@ do
         data.comments[root]=#notes>0 and notes or nil
         local bodies={}
         for i,event in ipairs(history[root]) do bodies[i]=event.check end
+        -- A revision invalidates the exact checksum, but a partial claim
+        -- does not erase direct observation of the order in this session.
+        local seen=evidence[root]
         evidence[root]=nil
+        if active and seen and seen.witnessed and not conflicts[root] then
+            evidence[root]={witnessed=true}
+        end
         if not active then data.verified[root]=nil end
         data.versions[root]={owner=base.actor,ownerGUID=base.author,conflict=conflicts[root],rev=#history[root],active=active,
             check=#history[root].."."..checksum(table.concat(bodies,"\n"))}
@@ -1367,7 +1375,7 @@ do
         list[#list+1]=e
         return true
     end
-    local function append(e,localEvent)
+    local function append(e,localEvent,direct)
         if not index(e) then return end
         local changed=replay(e.root,localEvent and e)
         if localEvent then
@@ -1378,6 +1386,13 @@ do
             advertise(e.root)
         else
             local meta=data.versions[e.root]
+            -- Only a live CREATE from its author establishes initial trust.
+            -- A repair (R) requires a separate matching customer report.
+            if direct and e.kind=="CREATE" and meta and meta.active and meta.rev==1
+                and e.author==meta.ownerGUID and e.at<=now()+5 and now()-e.at<ttl then
+                evidence[e.root]={at=e.at,match=true,witnessed=true}
+                data.verified[e.root]=e.at
+            end
             if meta and meta.ownerGUID==guid then advertise(e.root) end
             net.received=net.received+1
             if net.refresh then net.refresh(e.root) end
@@ -1532,7 +1547,7 @@ do
                 repair.missing[id]=nil
                 repair.expires=GetTime()+30
             end
-            append(e,false)
+            append(e,false,kind=="E")
             if kind=="R" and not next(repair.missing) then
                 local after=repair.after
                 repair=nil
@@ -2565,6 +2580,9 @@ local function createBoard()
             GameTooltip:AddLine(trust,.55,.82,1)
         elseif trust then
             GameTooltip:AddDoubleLine("Order history",trust)
+            if trust=="Witnessed" then
+                GameTooltip:AddLine("Seen directly this session. The balance may have changed.",1,.85,.35,true)
+            end
             GameTooltip:AddLine(net.lastCheck(o),1,.82,.4)
         end
         if net.pending(o) then GameTooltip:AddLine("Pending: wait before crafting.",1,.6,.15) end
@@ -2614,6 +2632,10 @@ local function createBoard()
         GameTooltip:Hide()
         highlight(nil)
     end
+    local trustColors={
+        ["Your order"]="8cd1ff",Verified="55ff88",Witnessed="ffdd55",
+        Replicated="ff9933",Unverified="ff6655",Conflict="ff4444",
+    }
     local lastTick
     local function tick(stamp)
         network:SetText((net.data and "Guild orders  |  " or B.preview)..networkStatus())
@@ -2628,7 +2650,7 @@ local function createBoard()
                 c.phase:SetText(duration(phaseTime(o,o.stage,stamp)))
                 local trust=o.stage==1 and net.trust(o)
                 if trust then
-                    local color=trust=="Conflict" and "ff5555" or trust=="Your order" and "8cd1ff" or trust=="Verified" and "55ff88" or trust=="Replicated" and "ffdd55" or "ff9933"
+                    local color=trustColors[trust]
                     c.tag:SetText("|cff"..color..trust.."|r")
                 else
                     c.tag:SetText((net.data and not o.sample and o.stage==2) and (net.pending(o) and "Pending" or "Provisional") or (o.parts and (#o.parts.." parts") or B.columns[o.stage]))

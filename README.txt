@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.3.4 | Forever 16001
+Craftsmen's Terrace 0.3.4a | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -64,15 +64,16 @@ Guild mode shares all new orders and comments, including personal orders.
 Local history and samples stay private. The board updates while closed.
 Upgrade everyone to B5. Stored B4 events load locally. The customer imports active 0.3.0c orders.
 Any client with a copy can share it while the customer is offline.
-On Open cards, Verified means the customer's client recently reported
-the same event count and checksum for this order. Replicated means another
-guild client reported a match. Neither proves that all changes have arrived.
-Reports expire after 90 seconds and do not survive reload. The tooltip
-retains the last customer match time. Your own Open cards show Your order and
-skip this warning. Ownership does not indicate successful delivery.
-Unverified orders require Take Anyway before claiming, including by drag.
-A conflicting customer report blocks trust until a match or a new revision.
-A red Conflict marks conflicting legacy actions. Check with the customer.
+On Open cards, Your order identifies the customer locally. Verified means
+a fresh direct publication or matching customer report within 90 seconds.
+Witnessed means you saw the publication or a matching customer report this
+session. Partial claims preserve this status. It cannot pass through a relay.
+Replicated means another guild client recently reported a matching copy.
+These labels cannot guarantee availability. Reloading or changing guilds
+clears live evidence. The tooltip retains the last customer match time.
+Unverified and Conflict require Take Anyway, including when dragging.
+A conflicting customer report revokes the witness. A red Conflict can
+also indicate conflicting legacy actions. Check with the customer.
 No guild notes, messages of the day or guild information are modified.
 Pending lasts until two seconds after sending a claim.
 Provisional claims may shrink after sync. Check chat for adjustments.
@@ -94,6 +95,7 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.3.4a - session-only Witnessed status for directly observed orders.
 Changelog 0.3.4 - B5 journal recovery, GUIDs and claim grace period.
 Changelog 0.3.3a - distinguish your own orders from unverified copies.
 Changelog 0.3.3 - per-order trust and stale order warnings.

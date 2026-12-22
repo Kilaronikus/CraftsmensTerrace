@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.4** shares new orders and comments automatically over GUILD.
+Version **0.3.4a** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Install
@@ -104,15 +104,16 @@ customer may edit, cancel open units or confirm receipt.
 
 ### Order trust
 
-On Open cards, Verified means the customer's client recently reported
-the same event count and checksum for this order. Replicated means another
-guild client reported a match. Neither proves that all changes have arrived.
-Reports expire after 90 seconds and do not survive reload. The tooltip
-retains the last customer match time. Your own Open cards show Your order and
-skip this warning. Ownership does not indicate successful delivery.
-Unverified orders require Take Anyway before claiming, including by drag.
-A conflicting customer report blocks trust until a match or a new revision.
-A red Conflict marks conflicting legacy actions. Check with the customer.
+On Open cards, Your order identifies the customer locally. Verified means
+a fresh direct publication or matching customer report within 90 seconds.
+Witnessed means you saw the publication or a matching customer report this
+session. Partial claims preserve this status. It cannot pass through a relay.
+Replicated means another guild client recently reported a matching copy.
+These labels cannot guarantee availability. Reloading or changing guilds
+clears live evidence. The tooltip retains the last customer match time.
+Unverified and Conflict require Take Anyway, including when dragging.
+A conflicting customer report revokes the witness. A red Conflict can
+also indicate conflicting legacy actions. Check with the customer.
 No guild notes, messages of the day or guild information are modified.
 
 **Upgrade together.** Discovery sees older clients. B5 exchanges orders only
@@ -156,7 +157,7 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.4 for the test.
+not a live roster. Both players should install 0.3.4a for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. B5 replies append the board protocol number. Legacy unversioned requests still get a legacy response.

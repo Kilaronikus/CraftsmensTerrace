@@ -1,8 +1,8 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.0c** shares new orders and comments automatically over GUILD.
-Both players need 0.3.0c. Check for **Guild orders** in the board header.
+Version **0.3.1** shares new orders and comments automatically over GUILD.
+Both players need 0.3.1. Check for **Guild orders** in the board header.
 
 ## Install
 
@@ -77,26 +77,37 @@ This flag sets priority. Personal orders are also visible to guildmates.
 
 ## Live board
 
-The board runs with its window closed. Each customer publishes changes to
-their orders and processes crafter requests against the current revision.
-Only that customer can edit, cancel or confirm receipt. Only the assigned
-crafter can release work, mark it ready or return it to work. Concurrent
-requests for the same revision cannot spend the same quantity twice.
+The addon exchanges events directly on GUILD, even with the window closed.
+No server, hub or coordinator is required. A player with a cached copy can take,
+release, finish or reopen their work while the customer is offline. Only the
+customer may edit, cancel open units or confirm receipt.
 
-The customer must be online to authorize changes and supply missing data.
-Cached orders may be stale while the customer is offline. Clients exchange
-revision lists on login and every 60–70 seconds to recover missed changes.
-Use `/cterrace sync` to request an early check. No command is needed normally.
-The board assumes unique character names within the guild. The officer
-flag is checked by the publishing addon. Use this build with trusted guildmates.
+**Upgrade together.** Discovery still sees older clients, but the B3 board
+requires 0.3.1. Each customer imports their own active 0.3.0c orders once.
+Other players receive those orders when a copy becomes available. Old local
+orders and samples stay private. The previous guild data is retained locally.
 
-Storage is separate per guild and character GUID. Legacy local orders
-remain saved separately. Demo cards and local history are never published.
-Without guild connectivity the **Local** board is separate.
+**Provisional** means another crafter may have claimed the same units.
+Clients replay events by server time, logical counter and event ID. For 100
+units, claims of 70 then 50 settle at 70 and 30 if partial work is allowed.
+Check chat for adjustments and verify the balance before crafting or trading.
+A late event may change even a Ready or confirmed quantity.
 
-For a two-player test, disable **My Orders** and keep both players online.
-Post a new Healing Potion ×30, take 15 from the other client and mark those
-15 ready. Confirm receipt as the customer. Both boards should show 15 Open.
+Events are broadcast as they happen. On login and every 60�70 seconds,
+clients compare sequence numbers and retrieve missing events from peers.
+Use `/cterrace sync` for an early check. If nobody online has a copy,
+the missing history must wait for a replica to return.
+
+**Privacy and trust.** Each character stores the full guild journal, including
+old comments and closed orders. New guildmates can recover that history.
+There is no automatic pruning. Relayed authorship depends on trusted clients.
+Character names must be unique within a guild. The officer flag is checked
+by the publishing addon.
+
+For an offline test, disable **My Orders**. Post 30 Healing Potions and wait
+until the crafter sees the card. Log the customer out. Take 15 and mark them
+Ready. Log the customer back in while the crafter is online. Confirm receipt
+and check that both boards show 15 Open.
 
 ## Guild discovery
 
@@ -104,7 +115,7 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.0c for the test.
+not a live roster. Both players should install 0.3.1 for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. Legacy unversioned requests still get a legacy response.

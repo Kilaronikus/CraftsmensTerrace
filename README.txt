@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.3.0c | Forever 16001
+Craftsmen's Terrace 0.3.1 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -55,7 +55,11 @@ Drag them between adjacent columns just like local orders. Demo changes reset
 on /reload, and do not create saved orders.
 Guild mode shares all new orders and comments, including personal orders.
 Local history and samples stay private. The board updates while closed.
-The customer must be online for changes and recovery. Only the customer
+Version 0.3.1 requires B3 peers. The customer imports active 0.3.0c orders.
+Any client with a copy can share it while the customer is offline.
+Provisional claims may shrink after sync. Check chat for adjustments.
+Guildmates can recover the entire history, including prior comments.
+Use with trusted guildmates. Only the customer
 can edit, cancel or confirm receipt. The assigned crafter manages work.
 Active timers use the original publication time. Completed durations stay fixed.
 /cterrace debug opens the diagnostic snapshot. Ctrl+C copies it. Esc closes it.
@@ -68,10 +72,11 @@ One automatic guild check runs four seconds after login or joining a guild.
 /cterrace ping repeats the check. Wait 10 seconds, then /cterrace users.
 Replies show versions from the last check. Incoming requests from the past
 minute appear separately. Self echoes do not count as other clients.
-Order revisions synchronize on login and every 60-70 seconds for recovery.
+Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.3.1 - replicated event journal and offline fulfillment.
 Changelog 0.3.0c - share orders even when Forever hides the realm name.
 Changelog 0.3.0b - live guild orders, revision checks and automatic recovery.
 Changelog 0.3.0a - guild discovery, version exchange and board status.

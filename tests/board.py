@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0c','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.1','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0c','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.1','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.0c'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.1'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.0c (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.1 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.0c' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.1' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -931,7 +931,6 @@ for vm in clients:
     vm.execute('assert(ledger().comments[slots[1].order.root][1].text==string.rep("зілля ~ % ",11):sub(1,-2))')
 customer.execute("cmd('')")
 worker.execute('act(1,"Take Order",15)')
-rival.execute('act(1,"Take Order",15)')
 pump(clients)
 for vm in clients:
     vm.execute('assert(slots[1].order.qty==15 and slots[7].order.qty==15 and slots[7].order.crafter=="Sarinn")')
@@ -960,17 +959,17 @@ customer.execute('create(5,"catch-up")')
 pump([customer])
 late=guild_client("Late",closed=True)
 pump([customer,late],52)
-late.execute('assert(#ledger().orders==1 and ledger().orders[1].qty==5)')
+late.execute('local active=0; for _,o in ipairs(ledger().orders) do if o.stage<=3 then active=active+1; assert(o.qty==5) end end; assert(active==1)')
 late.execute('guild="Other"; fire(nil,"PLAYER_GUILD_UPDATE"); assert(#ledger().orders==0)')
-print("Guild live orders: closed UI, split, race, receipt, release, packet loss, reload, cancel, join and guild change passed")
+print("Guild live orders: closed UI, split, receipt, release, packet loss, reload, cancel, join and guild change passed")
 
 # Only one crafter can take the last batch, even with interleaved requests.
 late.execute('guild="Terrace"; fire(nil,"PLAYER_GUILD_UPDATE"); openBoard()')
 pump([customer,late,worker])
-for vm in [worker,late]: vm.execute('act(1,"Take Order",5)')
+for vm in [worker,late]: vm.execute('stamp=200000; act(1,"Take Order",5)')
 pump([customer,late,worker])
 for vm in [customer,late,worker]:
-    vm.execute('assert(not slots[1].visible and slots[7].order.qty==5 and slots[7].order.crafter=="Late")')
+    vm.execute('assert(not slots[1].visible and slots[7].order.qty==5 and slots[7].order.crafter=="Late" and not slots[8].visible)')
 print("Contested last batch passed")
 
 # Forever may hide the realm, and guildmates can have different server IDs.
@@ -993,5 +992,107 @@ saved=snapshot(other.globals().CraftsmensTerraceDB)
 saved['guildBoards'][old_key]=saved['guildBoards'].pop(new_key)
 restored=guild_client("Other",saved,realm="NamedRealm",server="8888",closed=True)
 restored.execute('assert(#ledger().orders==2); guild=""; fire(nil,"PLAYER_GUILD_UPDATE"); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Waiting for guild name"))')
-restored.execute('guild="Terrace"; step(4); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B2 = Guild key") and #ledger().orders==2)')
+restored.execute('guild="Terrace"; step(4); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B3 = Guild key") and #ledger().orders==2)')
 print("Legacy board migration, delayed guild name and diagnostics passed")
+
+# A disconnected owner, two isolated crafters and a new peer with no history.
+owner=guild_client("Daelus")
+a=guild_client("Sarinn")
+b=guild_client("Arthur")
+owner.execute('create(100,"urgent")')
+pump([owner,a,b])
+a.execute('stamp=100100; act(1,"Take Order",70); act(7,"Mark as Ready",70)')
+b.execute('stamp=100101; act(1,"Take Order",50); act(7,"Mark as Ready",50)')
+pump([a])
+pump([b])
+pump([a,b],320)
+def check_split(vm):
+    vm.execute("""
+    local quantities={}
+    for _,o in ipairs(ledger().orders) do
+        assert(o.stage==3)
+        quantities[o.crafter]=(quantities[o.crafter] or 0)+o.qty
+    end
+    assert(quantities.Sarinn==70 and quantities.Arthur==30)
+    """)
+for vm in [a,b]: check_split(vm)
+assert '30 of 50' in b.globals().log
+observer=guild_client('Jaina',closed=True)
+pump([b,observer],60)
+check_split(observer)
+observer=guild_client("Jaina",snapshot(observer.globals().CraftsmensTerraceDB),closed=True)
+pump([observer,owner],60)
+check_split(owner)
+owner.execute('act(13,"Confirm Receipt"); act(13,"Confirm Receipt")')
+pump([owner,observer])
+a=guild_client('Sarinn',snapshot(a.globals().CraftsmensTerraceDB))
+pump([observer,a],60)
+a.execute('assert(not slots[1].visible and not slots[7].visible and not slots[13].visible)')
+print("Offline 70+50 conflict, partial Ready, relay, reload and relayed receipt passed")
+
+# A TAKE replayed twice cannot double-spend. READY may arrive before TAKE.
+owner=guild_client("Daelus")
+a=guild_client("Sarinn")
+b=guild_client("Arthur")
+owner.execute('create(30); act(1,"Edit"); fields[2]:SetText("40"); buttons["Save"]:OnClick()')
+pump([owner,a,b])
+a.execute('assert(slots[1].order.qty==40); act(1,"Take Order",15); act(7,"Mark as Ready",15)')
+events=[]
+pump([a,b],12,lambda src,dst,msg: dst=="Arthur" and src=="Sarinn" and not events.append(msg))
+assert len(events)>=2
+for msg in reversed(events):
+    for _ in range(2): deliver(b.globals(),msg,"Sarinn")
+b.execute('assert(slots[1].order.qty==25 and slots[13].order.qty==15)')
+b.execute('act(13,"Confirm Receipt"); assert(slots[13].order.qty==15)')
+a.execute('act(13,"Back to Work",15); act(7,"Release Order",15)')
+pump([a,b])
+for vm in [a,b]:
+    vm.execute('assert(slots[1].order.qty==40 and not slots[7].visible and not slots[13].visible)')
+print("Offline return, owner edit, reverse delivery, duplicates and receipt permissions passed")
+
+# Import the old customer's split B2 board exactly once, never a cached copy.
+root='Player-123-Daelus.10000.4'
+row=dict(id=root,root=root,item='Healing Potion',itemID=929,qty=20,customer='Daelus',stage=1,posted=10000,rev=3)
+legacy=dict(serial=4,orders=[row,dict(row,id=root+'-P1',qty=5,stage=2,crafter='Sarinn',accepted=10001)],
+            versions={root:dict(owner='Daelus',active=True,rev=3)},comments={root:[dict(at=10000,qty=25,text='legacy')]})
+def migrate(name):
+    return guild_client(name,dict(guildBoards={'Forever/Terrace/Player-123-'+name:legacy}))
+owner=migrate("Daelus")
+a=migrate("Sarinn")
+a.execute('assert(#ledger().orders==0)')
+pump([owner,a])
+a.execute('assert(#ledger().orders==2 and ledger().comments[slots[1].order.root][1].text=="legacy"); act(7,"Release Order",5)')
+pump([owner,a])
+owner=guild_client("Daelus",snapshot(owner.globals().CraftsmensTerraceDB))
+owner.execute('assert(slots[1].order.qty==25 and #ledger().orders==1)')
+print("B2 import from owner only, partial release and repeat login passed")
+
+# Concurrent claims that fit should both stand. Numeric part IDs can change
+# on replay, so each crafter must retain control of their own contribution.
+owner,a,b=[guild_client(name) for name in ("Daelus","Sarinn","Arthur")]
+owner.execute('create(30)')
+pump([owner,a,b])
+for vm in (a,b): vm.execute('act(1,"Take Order",15)')
+pump([a,b])
+for vm in (a,b):
+    vm.execute('assert(not slots[1].visible and slots[7].order.qty==15 and slots[8].order.qty==15 and slots[7].order.crafter~=slots[8].order.crafter)')
+print("Independent simultaneous claims within the available quantity passed")
+
+# Missing history spans several repair pages, including edits and old comments.
+owner=guild_client('Customer')
+owner.execute('create(1,"first"); for i=1,52 do create(1,"more") end')
+pump([owner],180)
+a=guild_client("Worker")
+pump([owner,a],220)
+a.execute('assert(slots[1].order.qty==53 and ledger().comments[slots[1].order.root][2].qty==52)')
+assert snapshot(a.globals().ledger().journal)==snapshot(owner.globals().ledger().journal)
+print("Multi-page automatic recovery and merged comments passed")
+
+peer=guild_client("Sarinn",closed=True)
+g=peer.globals()
+g.cmd('ping')
+probe=next(m for m in g.out.values() if m.startswith("QP"))
+deliver(g,"R"+probe[1:].replace("0.3.1","0.3.0c"),"Daelus")
+g.timer()
+peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Same version: 0/1"))')
+print("Old discovery peer does not imply compatible order protocol passed")

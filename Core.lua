@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.0c"
+local prefix, version = "CTerrace01", "0.3.1"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -70,6 +70,11 @@ local function networkStatus()
     if not IsInGuild() then return "No guild" end
     if failed then return "Send failed" end
     if token then return "Checking..." end
+    if net.data and replies>0 then
+        local compatible=0
+        for _,v in pairs(peers) do if v==version then compatible=compatible+1 end end
+        if compatible<replies then return "Same version: "..compatible.."/"..replies end
+    end
     if replies>0 then return "Replies: "..replies end
     if incoming()>0 then return "Incoming only" end
     return started and "No replies" or "Idle"
@@ -117,7 +122,7 @@ local function report()
         "Guild probe = "..networkStatus().."   Self echoes = "..echoes.."   Protocol = 1",
         "Guild orders = "..role,
         "Board = "..(net.data and "Guild" or "Local").."   Sent = "..net.sent.."   Applied = "..net.received,
-        "B2 = "..(net.data and ("Guild key "..net.tag) or net.reason or "Waiting for login"),
+        "B3 = "..(net.data and ("Guild key "..net.tag.."   Events = "..countKeys(net.data.journal)) or net.reason or "Waiting for login"),
         catalogReport(),
         "SavedVariables = "..storage.."   Loads = "..db.loads,
         "Local test = "..tostring(db.test or "none").."   Persistence = "..persistence, last}
@@ -159,6 +164,7 @@ local function show()
 end
 local function resetNetwork()
     generation = generation+1
+    net.sent,net.received=0,0
     sent,received,replies,echoes,last = 0,0,0,0,"idle"
     peers,recent,started,token,failed = {},{},nil,nil,false
 end
@@ -238,7 +244,7 @@ local board
 local B = {
     columns = {"Open", "In Progress", "Ready"},
     preview = "Local orders  |  Guild: ",
-    hint = "Click a card for details and actions. Orders stay on this character.",
+    hint = "Click a card for details and actions.",
     new = "+ New Order",
     actions = {"Take Order","Mark as Ready","Confirm Receipt"},
     secondary = {"Cancel Order","Release Order","Back to Work"},
@@ -817,11 +823,10 @@ local function moveQuantity(store,order,forward,amount,actor)
     return moved
 end
 
--- The customer serializes changes to each order. Other clients only submit
--- requests against a specific revision; they never spend the balance locally.
+-- B3 replicates an event journal. Replay only the affected order on changes.
 do
     local data,scope,me,guid
-    local queue,packets,waiting,cooldown
+    local queue,packets,cooldown
     local serial,nextSend,nextCheck=0,0,0
     local function identity()
         if not registered then net.reason="Prefix unavailable" return end
@@ -875,44 +880,398 @@ do
         queue[#queue+1]={body=body,key=key,pos=1,id=db.loads.."0"..serial,n=math.ceil(#body/180)}
         return true
     end
-    local function snapshot(root)
-        local meta=data.versions[root]
-        if not meta or meta.owner~=me then return end
-        local out={"S",root,meta.rev}
+    local function snapshot(root,only,before)
+        local out={before or 0}
         for _,o in ipairs(data.orders) do
-            if o.root==root and o.stage<=3 then
+            if o.root==root and o.stage<=3 and (not only or only==o) then
                 local icon=o.icon
                 if type(icon)~="number" and not (type(icon)=="string" and icon:match("^Interface\\Icons\\[%w_]+$")) then icon="" end
                 out[#out+1]=table.concat({"P",o.id:sub(#root+1),o.stage,o.qty,o.posted,
                     o.opened or "",o.accepted or "",o.ready or "",enc(o.crafter),
                     o.guild and 1 or 0,o.partial==false and 0 or 1,o.itemID or "",o.spellID or "",
-                    enc(icon),enc(o.item)},"~")
+                    enc(icon),enc(o.item),o.token or ("base"..o.id:sub(#root+1))},"~")
             end
         end
-        if #out>3 then
+        if #out>1 then
             for _,c in ipairs(data.comments[root] or {}) do
                 out[#out+1]=table.concat({"C",c.at,c.qty,enc(c.text)},"~")
             end
             local done,cancel=0,0
             for _,o in ipairs(data.orders) do
-                if o.root==root then
+                if not only and o.root==root then
                     if o.stage==5 then done=done+o.qty elseif o.stage==6 then cancel=cancel+o.qty end
                 end
             end
             out[#out+1]="T~"..done.."~"..cancel
         end
-        if not emit(table.concat(out,"~"),"S"..root) then say("Order update too large or queue full. Check /cterrace debug.") end
+        return table.concat(out,"~")
     end
-    local function manifest()
-        local rows={"M"}
-        for root,meta in pairs(data.versions) do
-            if meta.owner==me and meta.active then rows[#rows+1]=root.."~"..meta.rev end
+    local function decodeRows(root,sender,f,i)
+        local rows,comments,seen={}, {},{}
+        while f[i]=="P" do
+            local suffix=f[i+1]
+            assert(suffix=="" or suffix:match("^%-P%d+$"))
+            assert(not seen[suffix] and #suffix<=16)
+            seen[suffix]=true
+            local o={root=root,id=root..suffix,customer=sender,
+                stage=number(f[i+2],1,3),qty=number(f[i+3],1,9999),posted=number(f[i+4],1,9999999999),
+                guild=f[i+9]=="1" or nil,partial=f[i+10]=="1",item=dec(f[i+14],320)}
+            assert(o.item~="")
+            if o.guild then o.guildName=GetGuildInfo("player") end
+            if f[i+5]~="" then o.opened=number(f[i+5],1,9999999999) end
+            if o.stage>=2 then
+                o.accepted=number(f[i+6],1,9999999999)
+                o.crafter=dec(f[i+8],64)
+                assert(o.crafter~="")
+            end
+            if o.stage==3 then o.ready=number(f[i+7],1,9999999999) end
+            if f[i+11]~="" then o.itemID=number(f[i+11],1,99999999) end
+            if f[i+12]~="" then o.spellID=number(f[i+12],1,99999999) end
+            local icon=dec(f[i+13],128)
+            if icon:match("^Interface\\Icons\\[%w_]+$") then o.icon=icon
+            elseif icon~="" then o.icon=number(icon,1,99999999) end
+            rows[#rows+1]=o
+            o.token=f[i+15]
+            assert(#o.token<=90 and o.token:match("^[%w%.%-]+$"))
+            i=i+16
         end
-        -- A customer with only closed orders still needs to announce an empty list.
-        if data.serial>0 then emit(table.concat(rows,"~"),"M") end
+        while f[i]=="C" do
+            comments[#comments+1]={at=number(f[i+1],1,9999999999),qty=number(f[i+2],1,999999999),
+                text=dec(f[i+3],480)}
+            i=i+4
+        end
+        local active=#rows>0
+        if active then
+            assert(f[i]=="T" and #f==i+2)
+            for k=1,2 do
+                local n=number(f[i+k],0,999999999)
+                if n>0 then rows[#rows+1]={root=root,id=root.."-T"..k,stage=k+4,qty=n,customer=sender} end
+            end
+        else assert(#f==3) end
+        return rows,comments
+    end
+    function net.can(o,forward,actor)
+        if not data or o.sample then return true end
+        actor=actor or me
+        if o.stage==1 then return forward or o.customer==actor end
+        if o.stage==2 then return o.crafter==actor end
+        if o.stage==3 then return (forward and o.customer==actor) or (not forward and o.crafter==actor) end
+        return false
+    end
+    function net.valid(o)
+        if not data or o.sample then return true end
+        local meta=data.versions[o.root]
+        return meta and meta.rev==o.rev and meta.active and scope==identity()
+    end
+    -- A stream is append-only per origin. A gap must never advance its cursor.
+    local streams,history,results,repairs
+    local function parse(body)
+        local f=split(body)
+        local source,seq,root=f[2],number(f[3],1,999999999),f[4]
+        assert(source:match("^[A-Za-z0-9%-]+$") and #source<=60 and rootOK(root))
+        local actor=dec(f[5],64)
+        assert(actor~="" and not actor:find("%s"))
+        local author=assert(source:match("^(.+)%-%d+$"))
+        local e={source=source,author=author,seq=seq,id=source.."."..seq,root=root,actor=actor,
+            at=number(f[6],1,9999999999),clock=number(f[7],0,999999999),kind=f[8],body=body}
+        if e.kind=="CREATE" or e.kind=="EDIT" then
+            assert(root:match("^([%w%-]+)%.")==author)
+            e.before=number(f[9],0,9999)
+            e.rows,e.comments=decodeRows(root,actor,f,10)
+            assert(#e.rows>0)
+            if e.kind=="EDIT" then assert(#e.rows==1 and e.rows[1].stage==1) end
+        else
+            local stage,forward=1,true
+            if e.kind=="RELEASE" then stage,forward=2,false
+            elseif e.kind=="READY" then stage=2
+            elseif e.kind=="BACK" then stage,forward=3,false
+            elseif e.kind=="COMPLETE" then stage=3
+            elseif e.kind=="CANCEL" then forward=false
+            else assert(e.kind=="TAKE") end
+            e.stage,e.forward=stage,forward
+            e.amount=number(f[9],1,9999)
+            e.key=dec(f[10],360)
+            assert(#f>=12 and #f%2==0)
+            e.picks={}
+            local total=0
+            for i=11,#f,2 do
+                local n=number(f[i+1],1,9999)
+                assert(#f[i]<=90 and f[i]:match("^[%w%.%-]+$"))
+                e.picks[#e.picks+1]={token=f[i],qty=n}
+                total=total+n
+            end
+            assert(total==e.amount)
+        end
+        return e
+    end
+    local function copy(o)
+        local row={}
+        for k,v in pairs(o) do row[k]=v end
+        return row
+    end
+    local function signature(o)
+        return (o.spellID and "spell:"..o.spellID or itemKey(o))..(o.guild and ":G" or ":P")
+    end
+    local function earlier(a,b)
+        if a.at~=b.at then return a.at<b.at end
+        if a.clock~=b.clock then return a.clock<b.clock end
+        return a.id<b.id
+    end
+    local function edit(state,e)
+        local draft=e.rows[1]
+        local target
+        for _,row in ipairs(state.orders) do
+            if row.stage==1 and row.token==draft.token then target=row break end
+        end
+        -- An edit changes the requested total by a delta. A concurrent take
+        -- has already spent part of the open balance and must not recreate it.
+        local delta=draft.qty-e.before
+        if target then
+            if signature(target)~=signature(draft) and #state.orders>1 then return false end
+            local qty=target.qty+delta
+            if qty<=0 or qty>9999 then return false end
+            for i,row in ipairs(state.orders) do
+                if row==target then
+                    state.orders[i]=copy(draft)
+                    state.orders[i].qty=qty
+                end
+            end
+        elseif delta>0 and signature(state.orders[1])==signature(draft) then
+            local extra=copy(draft)
+            state.partSerial=state.partSerial+1
+            extra.id=e.root.."-P"..state.partSerial
+            extra.qty=delta
+            table.insert(state.orders,1,extra)
+        else return false end
+        return true
+    end
+    local function applyMove(state,e)
+        local total,moved=0
+        for i,pick in ipairs(e.picks) do
+            local selected
+            for _,row in ipairs(state.orders) do
+                if row.token==pick.token and row.stage==e.stage and signature(row)==e.key then
+                    selected=row break
+                end
+            end
+            if selected and net.can(selected,e.forward,e.actor) then
+                local n=math.min(pick.qty,selected.qty)
+                if e.kind=="CANCEL" then n=selected.qty end
+                if selected.partial~=false or n==pick.qty then
+                    local part=movePart(state,selected,e.forward,n,e.at,e.actor)
+                    if part then
+                        -- Never attach a losing crafter's follow-up to a winner's
+                        -- part, even when replay changes the numeric part IDs.
+                        if part.stage~=1 then part.token=e.id.."."..i end
+                        total=total+n
+                        moved=part
+                    end
+                end
+            end
+        end
+        return total,moved
+    end
+    local function replay(root,focus,restoring)
+        local events=history[root]
+        table.sort(events,earlier)
+        local base
+        for _,e in ipairs(events) do
+            if e.kind=="CREATE" then base=e break end
+        end
+        if not base then return end
+        local state={orders={},partSerial=0}
+        for _,row in ipairs(base.rows) do
+            table.insert(state.orders,copy(row))
+            state.partSerial=math.max(state.partSerial,tonumber(row.id:match("%-P(%d+)$")) or 0)
+        end
+        local comments=base.comments
+        local changed
+        for _,e in ipairs(events) do
+            local n,moved
+            if e.kind=="EDIT" and e.actor==base.actor then
+                if edit(state,e) then comments=e.comments n=1 else n=0 end
+            elseif e.stage then
+                n,moved=applyMove(state,e)
+            end
+            if e==focus then changed=moved end
+            if n and e.actor==me then
+                local old=results[e.id]
+                if (old and old~=n) or (e==focus and n==0) then
+                    say("Order #G"..root:match("(%d+)$").." reconciled. "..e.kind.." applied: "..n.." of "..(e.amount or 1)..". Check the board.")
+                end
+                results[e.id]=n
+            end
+        end
+        local active=false
+        if not restoring then
+            for j=#data.orders,1,-1 do
+                if data.orders[j].root==root then table.remove(data.orders,j) end
+            end
+        end
+        for i=#state.orders,1,-1 do
+            local row=state.orders[i]
+            if row.stage<=3 then active=true end
+            row.rev=#events
+            if restoring then data.orders[#data.orders+1]=row
+            else table.insert(data.orders,1,row) end
+        end
+        local notes={}
+        for i,c in ipairs(comments) do notes[i]=copy(c) end
+        data.comments[root]=#notes>0 and notes or nil
+        data.versions[root]={owner=base.actor,rev=#events,active=active}
+        return changed
+    end
+    local function index(e)
+        local stream=streams[e.source] or {cursor=0,high=0}
+        streams[e.source]=stream
+        stream[e.seq]=e
+        stream.high=math.max(stream.high,e.seq)
+        while stream[stream.cursor+1] do stream.cursor=stream.cursor+1 end
+        local list=history[e.root] or {}
+        history[e.root]=list
+        list[#list+1]=e
+    end
+    local function append(e,localEvent)
+        if data.journal[e.id] then return end
+        data.journal[e.id]=e.body
+        index(e)
+        local changed=replay(e.root,localEvent and e)
+        if localEvent then
+            emit(e.body,"E"..e.id)
+        else
+            net.received=net.received+1
+            if net.refresh then net.refresh(e.root) end
+        end
+        return changed
+    end
+    local function record(root,kind,payload,quiet)
+        local origin=data.origin
+        local seq=(streams[origin] and streams[origin].high or 0)+1
+        local stamp,clock=now(),0
+        for _,prev in ipairs(history[root] or {}) do
+            if prev.at>stamp then stamp,clock=prev.at,prev.clock+1
+            elseif prev.at==stamp then clock=math.max(clock,prev.clock+1) end
+        end
+        local body=table.concat({"E",origin,seq,root,enc(me),stamp,clock,kind,payload},"~")
+        if #body>46080 then
+            if history[root] then replay(root) end
+            say("Order event too large. Split this order.")
+            return
+        end
+        local e=parse(body)
+        if quiet then data.journal[e.id]=body index(e) return end
+        return append(e,true)
+    end
+    -- Advertise per-origin sequence ranges. Address repairs to one peer to
+    -- avoid a burst of identical responses from every replica.
+    local function manifest(hello)
+        local rows={hello and "H" or "M"}
+        for source,s in pairs(streams) do
+            rows[#rows+1]=source.."~"..s.high
+        end
+        emit(table.concat(rows,"~"),rows[1])
     end
     function net.sync()
-        if data then emit("H","H") manifest() end
+        if data then manifest(true) end
+    end
+    local function restore()
+        streams,history,results,repairs={},{},{},{}
+        if not data.journal then
+            -- A fresh install must not reuse the old installation's event IDs.
+            data.origin=guid.."-"..now()..math.random(1000,9999)
+            -- Only import the customer's own live B2 records. A stale cached
+            -- copy must never resurrect an order cancelled before upgrade.
+            data.journal={}
+            data.legacy={orders=data.orders,comments=data.comments,versions=data.versions}
+            for root,meta in pairs(data.versions) do
+                if meta.owner==me and meta.active then
+                    record(root,"CREATE",snapshot(root),true)
+                end
+            end
+        else
+            for _,body in pairs(data.journal) do index(parse(body)) end
+        end
+        data.orders,data.comments,data.versions={},{},{}
+        for root in pairs(history) do replay(root,nil,true) end
+        table.sort(data.orders,function(a,b)
+            if a.root==b.root then return a.id<b.id end
+            local x,y=history[a.root],history[b.root]
+            return earlier(y[#y],x[#x])
+        end)
+    end
+    function net.publish(store,o,before)
+        if store~=data or not o or o.sample or o.customer~=me then return end
+        record(o.root,before and "EDIT" or "CREATE",snapshot(o.root,before and o,before))
+    end
+    function net.move(store,o,forward,n)
+        if store~=data then return moveQuantity(store,o,forward,n) end
+        if not net.valid(o) or not net.can(o,forward) or not n or n<1 or n>o.qty
+            or n%1~=0 or (o.partial==false and n~=o.qty) then return end
+        local kinds=forward and {"TAKE","READY","COMPLETE"} or {"CANCEL","RELEASE","BACK"}
+        local picks={n,enc(signature(o))}
+        for _,part in ipairs(o.parts or {o}) do
+            local take=math.min(n,part.qty)
+            picks[#picks+1]=part.token
+            picks[#picks+1]=take
+            n=n-take
+            if n==0 then break end
+        end
+        return record(o.root,kinds[o.stage],table.concat(picks,"~"))
+    end
+    local function requestMissing(peer,source,high)
+        local s=streams[source]
+        local first=(s and s.cursor or 0)+1
+        if first>high then return end
+        local last=math.min(high,first+23)
+        for i=first+1,last do
+            if s and s[i] then last=i-1 break end
+        end
+        local key="G"..source
+        local pending=repairs[source]
+        if pending and pending.expires>GetTime() then
+            if pending.peer==peer then pending.high=math.max(high,pending.high) end
+            return
+        end
+        if emit(table.concat({"G",enc(peer),source,first,last},"~"),key) then
+            repairs[source]={peer=peer,first=first,last=last,high=high,expires=GetTime()+30}
+        end
+    end
+    local function dispatch(sender,body)
+        local f=split(body)
+        local kind=f[1]
+        if kind=="E" or kind=="R" then
+            local e=parse("E"..body:sub(2))
+            if kind=="E" and e.actor~=sender then return end
+            local pending=repairs[e.source]
+            if kind=="R" and (not pending or pending.peer~=sender or
+                e.seq<pending.first or e.seq>pending.last or pending.expires<GetTime()) then return end
+            if (e.author==guid)~=(e.actor==me) then return end
+            append(e,false)
+            local s=streams[e.source]
+            if pending and s.cursor>=pending.last then
+                repairs[e.source]=nil
+                requestMissing(pending.peer,e.source,math.max(s.high,pending.high))
+            elseif s.cursor<s.high then requestMissing(sender,e.source,s.high) end
+        elseif (kind=="M" or kind=="H") and #f%2==1 then
+            for i=2,#f,2 do
+                local source=f[i]
+                assert(#source<=60 and source:match("^[A-Za-z0-9%-]+$"))
+                requestMissing(sender,source,number(f[i+1],1,999999999))
+            end
+            if kind=="H" and (not cooldown.hello or cooldown.hello<GetTime()) then
+                cooldown.hello=GetTime()+2
+                manifest(false)
+            end
+        elseif kind=="G" and #f==5 and dec(f[2],64)==me then
+            local s=streams[f[3]]
+            if not s then return end
+            local first=number(f[4],1,s.high)
+            local last=number(f[5],first,first+23)
+            for i=first,last do
+                local e=s[i]
+                if e then emit("R"..e.body:sub(2),"R"..e.id) end
+            end
+        end
     end
     function net.activate()
         local id=identity()
@@ -922,7 +1281,7 @@ do
             board=nil
         end
         scope,data,net.data,net.refresh=id,nil,nil,nil
-        queue,packets,waiting,cooldown={},{},{},{}
+        queue,packets,cooldown={},{},{}
         if not scope then nextCheck=GetTime()+3 return end
         guid,me=UnitGUID("player"),UnitName("player")
         db.guildBoards=db.guildBoards or {}
@@ -944,171 +1303,14 @@ do
         net.tag=tag(scope)
         nextCheck=GetTime()+60+math.random(0,10)
         nextSend=GetTime()+1
+        restore()
         net.sync()
-    end
-    function net.publish(store,o)
-        if store~=data or not o or o.sample then return end
-        local meta=data.versions[o.root] or {owner=me,rev=0}
-        if meta.owner~=me then return end
-        meta.rev=meta.rev+1
-        meta.active=false
-        for _,row in ipairs(data.orders) do
-            if row.root==o.root and row.stage<=3 then
-                row.rev=meta.rev
-                meta.active=true
-            end
-        end
-        data.versions[o.root]=meta
-        snapshot(o.root)
-    end
-    function net.can(o,forward,actor)
-        if not data or o.sample then return true end
-        actor=actor or me
-        if o.stage==1 then return forward or o.customer==actor end
-        if o.stage==2 then return o.crafter==actor end
-        if o.stage==3 then return (forward and o.customer==actor) or (not forward and o.crafter==actor) end
-        return false
-    end
-    function net.valid(o)
-        if not data or o.sample then return true end
-        local meta=data.versions[o.root]
-        return meta and meta.rev==o.rev and meta.active and scope==identity()
-    end
-    function net.move(store,o,forward,n)
-        if store~=data then return moveQuantity(store,o,forward,n) end
-        if not net.valid(o) or not net.can(o,forward) then return end
-        if o.customer==me then
-            local moved=moveQuantity(store,o,forward,n)
-            net.publish(store,moved)
-            return moved
-        end
-        if waiting[o.root] then say("Already waiting for the customer.") return o end
-        local part=o.parts and o.parts[1] or o
-        local body=table.concat({"A",o.root,o.rev,part.id:sub(#o.root+1),forward and 1 or 0,n},"~")
-        if emit(body) then
-            waiting[o.root]={body=body,at=GetTime()}
-            say("Waiting for "..o.customer.." to confirm.")
-        end
-        return o
-    end
-    local function acceptState(sender,f)
-        local root,rev=f[2],number(f[3],1,999999999)
-        local prior=data.versions[root]
-        if not rootOK(root) or root:sub(1,#guid+1)==guid.."." or
-            (prior and (sender~=prior.owner or rev<=prior.rev)) then return end
-        local rows,comments,seen={}, {},{}
-        local i=4
-        while f[i]=="P" do
-            local suffix=f[i+1]
-            assert(suffix=="" or suffix:match("^%-P%d+$"))
-            assert(not seen[suffix] and #suffix<=16)
-            seen[suffix]=true
-            local o={root=root,id=root..suffix,customer=sender,rev=rev,
-                stage=number(f[i+2],1,3),qty=number(f[i+3],1,9999),posted=number(f[i+4],1,9999999999),
-                guild=f[i+9]=="1" or nil,partial=f[i+10]=="1",item=dec(f[i+14],320)}
-            assert(o.item~="")
-            if o.guild then o.guildName=GetGuildInfo("player") end
-            if f[i+5]~="" then o.opened=number(f[i+5],1,9999999999) end
-            if o.stage>=2 then
-                o.accepted=number(f[i+6],1,9999999999)
-                o.crafter=dec(f[i+8],64)
-                assert(o.crafter~="")
-            end
-            if o.stage==3 then o.ready=number(f[i+7],1,9999999999) end
-            if f[i+11]~="" then o.itemID=number(f[i+11],1,99999999) end
-            if f[i+12]~="" then o.spellID=number(f[i+12],1,99999999) end
-            local icon=dec(f[i+13],128)
-            if icon:match("^Interface\\Icons\\[%w_]+$") then o.icon=icon
-            elseif icon~="" then o.icon=number(icon,1,99999999) end
-            rows[#rows+1]=o
-            i=i+15
-        end
-        while f[i]=="C" do
-            comments[#comments+1]={at=number(f[i+1],1,9999999999),qty=number(f[i+2],1,999999999),
-                text=dec(f[i+3],480)}
-            i=i+4
-        end
-        local active=#rows>0
-        if active then
-            assert(f[i]=="T" and #f==i+2)
-            for k=1,2 do
-                local n=number(f[i+k],0,999999999)
-                if n>0 then rows[#rows+1]={root=root,id=root.."-T"..k,stage=k+4,qty=n,customer=sender} end
-            end
-        else assert(#f==3) end
-        -- Replace only after the entire revision has been decoded and validated.
-        for j=#data.orders,1,-1 do
-            if data.orders[j].root==root then table.remove(data.orders,j) end
-        end
-        for j=#rows,1,-1 do table.insert(data.orders,1,rows[j]) end
-        data.comments[root]=#comments>0 and comments or nil
-        data.versions[root]={owner=sender,rev=rev,active=active}
-        if waiting[root] then say(sender.." updated the order. Check the new balance.") end
-        waiting[root]=nil
-        net.received=net.received+1
-        if net.refresh then net.refresh(root) end
-    end
-    local function request(sender,f)
-        local root=f[2]
-        local meta=data.versions[root]
-        if not meta or meta.owner~=me or #f~=6 or (f[5]~="0" and f[5]~="1") then return end
-        if meta.rev~=tonumber(f[3]) then snapshot(root) return end
-        local selected
-        for _,o in ipairs(data.orders) do
-            if o.root==root and o.id==root..f[4] then selected=o break end
-        end
-        local forward,n=f[5]=="1",number(f[6],1,9999)
-        if not selected or not net.can(selected,forward,sender) then return end
-        local order=selected
-        if selected.stage>1 then
-            local parts,total={},0
-            for _,o in ipairs(data.orders) do
-                if sameWork(selected,o) then parts[#parts+1]=o total=total+o.qty end
-            end
-            table.sort(parts,oldestFirst)
-            order={}
-            for k,v in pairs(selected) do order[k]=v end
-            order.parts,order.qty=parts,total
-        end
-        local moved=moveQuantity(data,order,forward,n,sender)
-        if moved then
-            net.publish(data,moved)
-            if net.refresh then net.refresh(root) end
-        end
-    end
-    local function dispatch(sender,body)
-        local f=split(body)
-        local kind=f[1]
-        if kind=="S" then acceptState(sender,f)
-        elseif kind=="A" then request(sender,f)
-        elseif kind=="H" then
-            if not cooldown.hello or cooldown.hello<GetTime() then
-                cooldown.hello=GetTime()+2
-                manifest()
-            end
-        elseif kind=="M" and #f%2==1 then
-            local listed={}
-            for i=2,#f,2 do
-                local root=f[i]
-                assert(rootOK(root))
-                local rev=number(f[i+1],1,999999999)
-                listed[root]=true
-                local old=data.versions[root]
-                if not old or (old.owner==sender and old.rev<rev) then emit("G~"..root,"G"..root) end
-            end
-            for root,old in pairs(data.versions) do
-                if old.owner==sender and old.active and not listed[root] then emit("G~"..root,"G"..root) end
-            end
-        elseif kind=="G" and rootOK(f[2]) then
-            local meta=data.versions[f[2]]
-            if meta and meta.owner==me then snapshot(f[2]) end
-        end
     end
     function net.receive(msg,sender)
         if not data or type(sender)~="string" or #msg>250 or scope~=identity() then return end
         local name=sender:match("^([^%s%-|%c]+)")
         if not name or name==me or #name>64 then return end
-        local group,id,i,n,chunk=msg:match("^B2:(%d+):(%d+):(%d+):(%d+):(.+)$")
+        local group,id,i,n,chunk=msg:match("^B3:(%d+):(%d+):(%d+):(%d+):(.+)$")
         if group~=net.tag or #id>20 or #chunk>180 then return end
         i,n=tonumber(i),tonumber(n)
         if n>256 or i<1 or i>n then return end
@@ -1145,19 +1347,9 @@ do
             manifest()
         end
         for key,p in pairs(packets) do if t>p.expires then packets[key]=nil end end
-        for root,r in pairs(waiting) do
-            if t-r.at>15 then
-                waiting[root]=nil
-                say("No confirmation. Check the board before retrying.")
-                emit("G~"..root,"G"..root)
-            elseif not r.retry and t-r.at>5 then
-                r.retry=true
-                emit(r.body)
-            end
-        end
         local q=queue[1]
         if not q or t<nextSend then return end
-        local header=table.concat({"B2",net.tag,q.id,q.pos,q.n,""},":")
+        local header=table.concat({"B3",net.tag,q.id,q.pos,q.n,""},":")
         local chunk=q.body:sub(1+(q.pos-1)*180,q.pos*180)
         if send(header..chunk) then
             net.sent=net.sent+1
@@ -1566,7 +1758,7 @@ local function orderDialog(w,data,refresh,examples,request)
                 target.qty=target.qty+amount
                 target.additions=target.additions or {}
                 table.insert(target.additions,{at=stamp,qty=amount})
-                net.publish(data,target)
+                net.publish(data,target,target.qty-amount)
                 mask:Hide()
                 refresh(target)
                 say("Added "..amount.." to #"..displayID(target.id)..". Open: "..target.qty)
@@ -1596,11 +1788,12 @@ local function orderDialog(w,data,refresh,examples,request)
             else
                 addComment(data,o.root,draft.note,amount,current and now() or o.posted)
             end
+            local before=o.qty
             o.item,o.qty=item,amount
             o.spellID=draft.spellID
             o.guild,o.guildName=draft.guild,draft.guildName
             o.partial,o.itemID,o.icon=draft.partial,draft.itemID,draft.icon
-            net.publish(data,o)
+            net.publish(data,o,before)
         else
             if not first and o.stage==1 and not confirming then
                 confirming=true
@@ -1866,6 +2059,9 @@ local function createBoard()
         end
         GameTooltip:AddLine("#"..displayID(o.id).."  ·  "..B.columns[o.stage],1,1,1)
         if o.sample then GameTooltip:AddLine("Sample • resets on reload") end
+        if net.data and not o.sample and o.stage>=2 then
+            GameTooltip:AddLine("Concurrent claims can change this quantity after sync.",1,.78,.2,true)
+        end
         local comments=commentsFor(data,o)
         if comments then
             for i=1,math.min(3,#comments) do
@@ -1920,7 +2116,7 @@ local function createBoard()
             if o and not o.members then
                 c.clock:SetText(duration((o.finished or stamp)-o.posted))
                 c.phase:SetText(duration(phaseTime(o,o.stage,stamp)))
-                c.tag:SetText(o.parts and (#o.parts.." parts") or B.columns[o.stage])
+                c.tag:SetText((net.data and not o.sample and o.stage==2) and "Provisional" or (o.parts and (#o.parts.." parts") or B.columns[o.stage]))
             end
         end
     end
@@ -2304,7 +2500,7 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         if event=="PLAYER_LOGIN" then setupMinimap() scanBags(false) reviewCatalog() end
     elseif event == "PLAYER_LOGOUT" then report()
     elseif event=="CHAT_MSG_ADDON" and first==prefix and channel=="GUILD" then
-        if type(msg)=="string" and msg:sub(1,3)=="B2:" then net.receive(msg,sender)
+        if type(msg)=="string" and msg:sub(1,3)=="B3:" then net.receive(msg,sender)
         else onMessage(msg,sender) end
     end
 end)

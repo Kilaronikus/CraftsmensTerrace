@@ -14,7 +14,8 @@ Restart the client for a new installation.
 ## Try the board
 
 1. Left-click the minimap anvil or use `/cterrace`, then select **New Order**.
-2. Enter a name or drag an item from your bags. Choose a quantity and leave
+2. Select a suggestion, drag an item from your bags or enter an exact name
+   the client recognizes. Choose a quantity and leave
    **Allow partial fulfillment** enabled to split the work.
 3. Drag a card from **Open** to **In Progress**, choose a quantity and accept.
 4. Move finished items to **Ready**. Select **Confirm Receipt** to archive them.
@@ -22,8 +23,10 @@ Restart the client for a new installation.
 New Order and Edit use a progressive slider from 1 to 500. Type a quantity
 up to 9999 or use +/- for single-unit adjustments. Inside a card,
 the selected amount applies directly to the next action. **Cancel Order**
-always cancels the full open balance after a second click. Enter enchantments
-by name and use the comment to arrange materials and a meeting.
+always cancels the full open balance after a second click. For enchantments,
+use a client-recognized name such as **Enchant Weapon - Crusader** and use
+the comment to arrange materials and a meeting. Uncached items may require
+dragging an item from your bags or waiting for client data.
 
 **Merge with existing order** adds quantity to a matching Open card and
 preserves its timer. A scroll marks cards with comments. Browse comments with

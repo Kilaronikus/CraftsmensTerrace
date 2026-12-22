@@ -29,9 +29,10 @@ ready time in Ready. The gold timer follows the oldest remaining part.
 Group by Item folds cards from different customers. Click a group to reveal its
 cards, then click or drag individual cards. Samples stay separate.
 Hover over an order to check its total and the quantities in each stage.
-Type the start of a name to see up to six matches from bags, past orders and
-examples. Click a suggestion or press Enter for the first match. Tab keeps
-your text. You can also drop a bag item onto the order name field.
+Type the start of a name to see up to six matches from bags, identified past
+orders and examples. Click a suggestion or press Enter for the first match.
+You can also drag a bag item or enter an exact name the client can resolve.
+Unknown names cannot be saved. Edit or cancel old unrecognized orders.
 Drag local cards to a highlighted adjacent column. Confirm receipt to finish.
 My Orders filters by customer or crafter. It hides all sample cards.
 Guild Order is visible to officers and guild leaders in New Order and Edit.

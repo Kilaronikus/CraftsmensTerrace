@@ -396,6 +396,24 @@ local function transition(o,primary,stamp)
     end
 end
 
+-- A free-text order from an earlier version is not evidence of an item.
+local function clientEntry(text)
+    local info=(C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if info then
+        local ok,title,link,_,_,_,_,_,_,_,icon=pcall(info,text)
+        local id=ok and type(link)=="string" and tonumber(link:match("item:(%d+)"))
+        if id and id>0 and title and title:lower()==text:lower() then
+            return {title=title,id=id,icon=icon}
+        end
+    end
+    if text:lower():match("^enchant .+ %- .+") and C_Spell and C_Spell.GetSpellInfo then
+        local ok,spell=pcall(C_Spell.GetSpellInfo,text)
+        if ok and spell and spell.spellID and spell.name and spell.name:lower()==text:lower() then
+            return {title=spell.name,spellID=spell.spellID,icon=spell.iconID}
+        end
+    end
+end
+
 local function itemSearch(f,name,qty,note,data,examples)
     local menu=CreateFrame("Frame",nil,f)
     menu:SetPoint("TOPLEFT",name,"BOTTOMLEFT",-5,-1)
@@ -404,17 +422,21 @@ local function itemSearch(f,name,qty,note,data,examples)
     fill(menu,.6,.43,.19,1)
     fill(menu,.075,.055,.035,1,1,"BORDER")
     local options,index,keys={}, {}, {}
-    local function add(title,icon,id)
+    local function add(title,icon,id,spellID)
         if not title or title=="" or title:find("|",1,true) then return end
         local key=title:lower()
         if not index[key] then keys[#keys+1]=key end
-        if not index[key] or id then index[key]={title=title,icon=icon,id=id} end
+        if not index[key] or id then index[key]={title=title,icon=icon,id=id,spellID=spellID} end
     end
     local function rebuild()
         menu:Hide()
         index,keys={},{}
         for _,o in ipairs(examples) do add(o.item,o.icon) end
-        for _,o in ipairs(data.orders) do add(o.item,o.icon,o.itemID) end
+        for _,o in ipairs(data.orders) do
+            if (type(o.itemID)=="number" and o.itemID>0) or (type(o.spellID)=="number" and o.spellID>0) then
+                add(o.item,o.icon,o.itemID,o.spellID)
+            end
+        end
         local bags=C_Container or {}
         local count=bags.GetContainerNumSlots or GetContainerNumSlots
         local link=bags.GetContainerItemLink or GetContainerItemLink
@@ -809,12 +831,11 @@ local function orderDialog(w,data,refresh,examples,request)
     priority:SetSize(25,25)
     textAt(priority,"GameFontNormal",27,6,98):SetText("Guild Order")
     priority:Hide()
-    local function draftFor(item,amount)
-        local match=lookup(item)
+    local function draftFor(match,amount)
         local marked=priority:GetChecked() and true or nil
-        return {item=item,qty=amount,note=note:GetText(),customer=UnitName("player"),
+        return {item=match.title,qty=amount,note=note:GetText(),customer=UnitName("player"),
             guild=marked,guildName=marked and GetGuildInfo and GetGuildInfo("player") or nil,
-            partial=not not partial:GetChecked(),itemID=match and match.id,
+            partial=not not partial:GetChecked(),itemID=match.id,spellID=match.spellID,
             icon=match and match.icon or "Interface\\Icons\\INV_Misc_Note_01"}
     end
     local function previewMerge()
@@ -826,8 +847,8 @@ local function orderDialog(w,data,refresh,examples,request)
         if current then warning:SetText("") return end
         local n=tonumber(qty:GetText())
         local target
-        if merge:GetChecked() and item~="" and qty:GetText():match("^%d+$") and n and n>0 then
-            target=mergeTarget(data.orders,draftFor(item,n))
+        if merge:GetChecked() and match and qty:GetText():match("^%d+$") and n and n>0 then
+            target=mergeTarget(data.orders,draftFor(match,n))
         end
         warning:SetText(target and ("Open #"..target.id.."    "..target.qty.." + "..n.." = "..(target.qty+n)) or "")
     end
@@ -935,7 +956,16 @@ local function orderDialog(w,data,refresh,examples,request)
                 warning:SetText("Enter a whole quantity from 1 to 9999.")
                 return
             end
-            local draft=draftFor(item,amount)
+            local match=lookup(item) or clientEntry(item)
+            if not match then
+                menu:Hide()
+                warning:SetText("Unknown name. Choose a suggestion or drag a bag item.")
+                name:SetFocus()
+                name:HighlightText()
+                return
+            end
+            local draft=draftFor(match,amount)
+            item=draft.item
             if (draft.guild or (o and o.guild)) and not officerAccess() then
                 warning:SetText("Guild orders require officer access.")
                 return
@@ -980,6 +1010,7 @@ local function orderDialog(w,data,refresh,examples,request)
                 addComment(data,o.root,draft.note,amount,current and now() or o.posted)
             end
             o.item,o.qty=item,amount
+            o.spellID=draft.spellID
             o.guild,o.guildName=draft.guild,draft.guildName
             o.partial,o.itemID,o.icon=draft.partial,draft.itemID,draft.icon
         else

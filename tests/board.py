@@ -222,6 +222,41 @@ buttons['Back to Work']:OnClick()
 details(7,[[Interface\\Icons\\INV_Misc_Note_01]])
 """)
 print("Order icon layers, status changes, item ID recovery and fallback passed")
+fake=dict(id="L0001",root="L0001",item="фвіф",qty=30,stage=1,customer="Arthur",posted=99000)
+validation=run("return 7","return true",True,old=dict(localBoards={"me":dict(serial=1,orders=[fake])}))
+validation.execute(ui+"""
+local data=CraftsmensTerraceDB.localBoards.me
+local fields={}
+for _,e in ipairs(elements) do
+    if e.kind=="EditBox" and (e.OnReceiveDrag or not e.OnEnterPressed) then table.insert(fields,e) end
+end
+buttons["+ New Order"]:OnClick()
+fields[2]:SetText("17"); fields[3]:SetText("Keep me")
+for _,bad in ipairs({"фвіф","Healing Pot","Enchant Nothing - Foo","Unknown"}) do
+    fields[1]:SetText(bad); fields[1]:OnTextChanged(true)
+    buttons["Create Order"]:OnClick()
+    assert(#data.orders==1 and data.serial==1 and data.orders[1].qty==30)
+    assert(fields[2].text=="17" and fields[3].text=="Keep me")
+    for _,e in ipairs(elements) do assert(not e.entry or e.entry.title~="фвіф") end
+end
+buttons.Close:OnClick()
+slots[1]:OnMouseUp("LeftButton"); buttons.Duplicate:OnClick()
+buttons["Create Order"]:OnClick(); assert(data.orders[1].qty==30 and #data.orders==1)
+buttons.Close:OnClick()
+slots[1]:OnMouseUp("LeftButton"); buttons.Edit:OnClick()
+fields[1]:SetText("Missing"); buttons.Save:OnClick(); assert(data.orders[1].item=="фвіф")
+fields[1]:SetText(" healing potion "); buttons.Save:OnClick(); assert(data.orders[1].item=="Healing Potion")
+C_Item={GetItemInfo=function() return "Runecloth","item:14047",nil,nil,nil,nil,nil,nil,nil,123 end}
+buttons["+ New Order"]:OnClick()
+fields[1]:SetText("Rune"); buttons["Create Order"]:OnClick(); assert(#data.orders==1)
+fields[1]:SetText("Runecloth"); buttons["Create Order"]:OnClick()
+assert(data.orders[1].itemID==14047 and data.orders[1].icon==123)
+C_Spell={GetSpellInfo=function() return {name="Enchant Weapon - Crusader",spellID=20034,iconID=321} end}
+buttons["+ New Order"]:OnClick()
+fields[1]:SetText("Enchant Weapon - Crusader"); buttons["Create Order"]:OnClick()
+assert(data.orders[1].spellID==20034 and data.orders[1].icon==321)
+""")
+print("Unknown names, legacy data, edit, duplicate, exact client item and enchant passed")
 minimap_ui="""
 Minimap=CreateFrame('Frame')
 function Minimap:GetWidth() return 160 end
@@ -474,7 +509,7 @@ for _,e in ipairs(elements) do if e.kind=="CheckButton" then table.insert(checks
 local grouping,merge=checks[1],checks[4]
 local data=CraftsmensTerraceDB.localBoards.me
 function create(n,msg,stack)
- click("+ New Order"); fields[1]:SetText("Test Ore"); fields[2]:SetText(tostring(n)); fields[3]:SetText(msg or "")
+ click("+ New Order"); fields[1]:SetText("Copper Bar"); fields[2]:SetText(tostring(n)); fields[3]:SetText(msg or "")
  if stack==false then merge:SetChecked(false) end
  fields[2]:OnTextChanged(true)
  click("Create Order")

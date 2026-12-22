@@ -1,5 +1,6 @@
 from lupa.lua51 import LuaRuntime
 from pathlib import Path
+import json
 code=(Path(__file__).resolve().parents[1] / "Core.lua").read_text(encoding="utf-8")
 def run(r,check,expected,enum=True,old=None):
     vm=LuaRuntime()
@@ -97,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.4a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.5','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.4a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.5','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.4a'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.5'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
 b.cmd('users')
-assert 'Alice-Forever  v0.3.4a (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.5 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.4a' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.5' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -1119,7 +1120,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.4a","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.3.5","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1585,8 +1586,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.3.4a","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.3.4a","0.9.1")+":5","Future")
+deliver(g,"R"+q[1:].replace("0.3.5","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.3.5","0.9.1")+":5","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1616,6 +1617,83 @@ pump([a,b])
 a.execute('timer(); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B5 Compatible: 1/1"))')
 print("B5 peer negotiation over GUILD passed")
 
+# A legacy discovery reply is advisory. A real B5 sender takes precedence.
+owner=guild_client("Daelus")
+worker=guild_client("Sarinn")
+owner.execute("create(4)")
+pump([owner,worker])
+worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
+worker.execute('cmd("ping")')
+q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
+deliver(worker.globals(),"R"+q[1:].replace("0.3.5","0.3.3a"),"Daelus")
+worker.execute('step(1)')
+trust(worker,"Ver. mismatch")
+worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
+pump([worker],380)
+trust(worker,"Unverified")
+print("Legacy customer warning, blocked accidental take and expiry passed")
+
+# Queue a historical repair and then publish a live order while a multi-
+# fragment reply is in progress. The next packet must start the new event.
+server=legacy_journal("Supplier",[old_order(1,i) for i in range(1,25)])
+server.execute("for i=1,32 do step(.25) end; out={}")
+g=server.globals()
+g.cmd("sync")
+g.step(.25)
+header=next(m for m in g.out.values() if ":H~" in m)
+guildtag=header.split(":")[1]
+def packet(n,body):
+    return "B5:"+guildtag+":Player-123-Sarinn:"+str(n)+":1:1:"+body
+deliver(g,packet(11,"G~Player-123-Supplier~1"),"Sarinn")
+g.step(.25)
+assert ":K~" in g.out[len(g.out)]
+server.execute('create(5); step(.25)')
+assert ":E~" in g.out[len(g.out)]
+server.execute('for i=1,24 do step(.25) end')
+assert any(":2:3:" in m for m in g.out.values())
+print("Live order bypasses a partially transmitted repair page passed")
+
+# Keep the events that close orders even when the rendered cache is gone.
+for finish in ("cancel","complete"):
+    owner,worker=guild_client("Daelus"),guild_client("Sarinn")
+    owner.execute('create(4,"keep me")')
+    pump([owner,worker])
+    stale=snapshot(worker.globals().CraftsmensTerraceDB)
+    if finish=="cancel":
+        owner.execute('act(1,"Cancel Order"); buttons["Cancel Order"]:OnClick()')
+    else:
+        worker.execute('act(1,"Take Order",4); settle(); act(7,"Mark as Ready",4)')
+        pump([owner,worker])
+        owner.execute('act(13,"Confirm Receipt",4)')
+    owner.execute('fire(nil,"PLAYER_LOGOUT"); assert(#ledger().orders==0 and not next(ledger().comments) and not next(ledger().versions))')
+    closed=snapshot(owner.globals().CraftsmensTerraceDB)
+    restored=guild_client("Daelus",closed)
+    old=guild_client("Sarinn",stale)
+    old.execute("assert(#ledger().orders==1)")
+    # Even a new claim on a stale copy must replay against the close event.
+    old.execute('stamp=100200; act(1,"Take Order",2); buttons["Take Anyway"]:OnClick()')
+    pump([restored,old],140)
+    for v in (restored,old):
+        v.execute('assert(#ledger().orders==0 and not slots[1].visible and not slots[7].visible and not slots[13].visible)')
+    assert snapshot(restored.globals().ledger().journal)==snapshot(old.globals().ledger().journal)
+print("Stale replica after cancellation or completion, cache removal, reload and repair passed")
+
+def volume():
+    rows=[]
+    for i in range(1,3001):
+        rows.append(old_order(10,i).replace("777~1~","777~"+str(i)+"~"))
+        if i<=2500:
+            rows.append(f"E~Player-123-Daelus-777~{3000+i}~Player-123-Daelus.99900.{i}~Daelus~99901~0~CANCEL~10~id%3A929%3AP~base~10")
+    test=legacy_journal("Listener",rows)
+    g=test.globals()
+    test.execute('assert(#ledger().orders==500 and not ledger().invalid); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Archived = 2500"))')
+    assert len(list(g.ledger().journal.keys()))==5500
+    size=len(json.dumps(snapshot(g.ledger()),separators=(',',':')).encode())
+    test.execute("for i=1,240 do step(.25) end; out={}; for i=1,240 do step(.25) end")
+    assert len(g.out)==1 and ":M~" in g.out[1]
+    print(f"3000 orders, 5500 events, 2500 archived, {size} JSON bytes, one {len(g.out[1])}-byte periodic packet passed")
+
+
 def stress():
     clients=[guild_client("User"+str(i),closed=i>20) for i in range(100)]
     clients[0].execute("create(100)")
@@ -1637,4 +1715,5 @@ def stress():
     print("100 clients, 20 concurrent claims, 10 disconnected listeners, 100 units and identical journals passed")
 
 if __name__=="__main__":
+    volume()
     stress()

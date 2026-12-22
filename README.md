@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.4a** shares new orders and comments automatically over GUILD.
+Version **0.3.5** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Install
@@ -108,10 +108,14 @@ On Open cards, Your order identifies the customer locally. Verified means
 a fresh direct publication or matching customer report within 90 seconds.
 Witnessed means you saw the publication or a matching customer report this
 session. Partial claims preserve this status. It cannot pass through a relay.
-Replicated means another guild client recently reported a matching copy.
+Replicated means another client reported a matching order or whole journal.
 These labels cannot guarantee availability. Reloading or changing guilds
 clears live evidence. The tooltip retains the last customer match time.
-Unverified and Conflict require Take Anyway, including when dragging.
+Unverified, Conflict and Ver. mismatch require Take Anyway, including by drag.
+Version mismatch means a recent probe saw an incompatible customer client.
+This advisory expires after 90 seconds. Legacy replies have no GUID, so it
+uses the name only when it maps to one known author. Use /cterrace ping
+to check again. A recent B5 message from that GUID takes precedence.
 A conflicting customer report revokes the witness. A red Conflict can
 also indicate conflicting legacy actions. Check with the customer.
 No guild notes, messages of the day or guild information are modified.
@@ -139,6 +143,18 @@ from the customer's intent. Confirm the balance before crafting.
 Use `/cterrace sync` for an early check. If nobody online has a copy,
 the missing history must wait for a replica to return.
 
+### Storage and traffic
+
+Fully closed orders retain all journal events, including cancellation and
+receipt. Their derived cards, comment lists and version records are dropped.
+An order with any open work retains all parts for balance calculations.
+Diagnostics reports journal body bytes in KiB, archived orders and queued
+messages. The WoW save file also contains keys, settings and other data.
+Player actions take priority over history, even during multi-packet transfers.
+Each client periodically advertises its journal digest and sends individual
+checks for its own active orders. Targeted repairs can still include checks
+for other customers. The wire protocol remains B5.
+
 **Privacy and trust.** Each character stores the full guild journal, including
 old comments and closed orders. New guildmates can recover that history.
 There is no automatic pruning. Relayed authorship depends on trusted clients.
@@ -157,7 +173,7 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.4a for the test.
+not a live roster. Both players should install 0.3.5 for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. B5 replies append the board protocol number. Legacy unversioned requests still get a legacy response.

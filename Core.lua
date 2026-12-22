@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.4a"
+local prefix, version = "CTerrace01", "0.3.5"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -120,6 +120,7 @@ local function report()
         "Guild orders = "..role,
         "Board = "..(net.data and "Guild" or "Local").."   Sent = "..net.sent.."   Applied = "..net.received,
         "B5 = "..(net.data and ("Guild key "..net.tag.."   Events = "..countKeys(net.data.journal).."   Conflicts = "..net.conflicts) or net.reason or "Waiting for login"),
+        net.stats and net.stats() or "Journal unavailable",
         catalogReport(),
         "SavedVariables = "..storage.."   Loads = "..db.loads,
         "Local test = "..tostring(db.test or "none").."   Persistence = "..persistence, last}
@@ -235,6 +236,7 @@ local function onMessage(msg,sender)
         send("R"..id..(remote and (wire..":5") or ""))
     elseif id==token and t-started<10 and not peers[sender] then
         protocols[sender]=boardProtocol
+        if net.discovery then net.discovery(sender,boardProtocol,remote) end
         peers[sender], replies = remote, replies+1
     else return end
     received=received+1
@@ -932,6 +934,26 @@ do
     local queue,packets,cooldown
     local serial,nextSend,nextCheck=0,0,0
     local waiting,packetPrefix
+    local mismatch,authors,live,archived,bytes,replica,closed
+    function net.stats()
+        if not data then return "Journal unavailable" end
+        return string.format("Journal bodies = %.1f KiB   Archived = %d   Queue = %d",bytes/1024,archived,#queue)
+    end
+    -- Legacy discovery replies have no GUID. Only use an unambiguous
+    -- short name for an advisory label, never for access checks.
+    function net.discovery(sender,protocol,version)
+        if not data then return end
+        local name=sender:match("^([^%s%-]+)")
+        if not name then return end
+        mismatch[name]=protocol~="5" and {version=version,expires=GetTime()+90} or nil
+    end
+    function net.mismatch(o)
+        if not data or not o.customerGUID or authors[o.customer]~=o.customerGUID then return end
+        local entry=mismatch[o.customer]
+        if entry and entry.expires>GetTime() and (live[o.customerGUID] or 0)<=GetTime() then
+            return entry.version
+        end
+    end
     local function identity()
         if not registered then net.reason="Prefix unavailable" return end
         if not IsInGuild() then net.reason="No guild" return end
@@ -997,26 +1019,50 @@ do
                 if queue[i].key==key and queue[i].pos==1 then table.remove(queue,i) end
             end
         end
-        if #queue>=150 or (#queue>=100 and body:sub(1,1)=="V") then return false end
+        local kind=body:sub(1,1)
+        -- Leave room for player actions even during a large journal repair.
+        if #queue>=150 or (#queue>=120 and kind~="E") or (#queue>=100 and kind=="V") then return false end
         serial=serial+1
-        queue[#queue+1]={body=body,key=key,pos=1,id=packetPrefix..serial,n=math.ceil(#body/168)}
-        return true
+        local q={body=body,key=key,pos=1,id=packetPrefix..serial,n=math.ceil(#body/168),urgent=kind=="E"}
+        if q.urgent then
+            local pos=1
+            while queue[pos] and queue[pos].urgent do pos=pos+1 end
+            table.insert(queue,pos,q)
+        else queue[#queue+1]=q end
+        return q
     end
     -- Optional B5 attestations. Only matching, recent observations in this
     -- session count. Persist the date for display, never the trust level.
     local evidence,ttl={},90
     local function advertise(root,subset)
-        local rows={"V",now()}
+        local rows,page={"V",now()},0
+        local function flush()
+            if #rows==2 then return end
+            page=page+1
+            local key=not subset and ("V"..(root or "")..":"..page)
+            emit(table.concat(rows,"~"),key)
+            rows={"V",now()}
+        end
         local function add(id,meta)
             if meta and (meta.active or root) then
                 rows[#rows+1]=id
                 rows[#rows+1]=meta.check
+                if #rows>=66 then flush() end
             end
         end
-        if root then add(root,data.versions[root])
+        if root and closed[root] then
+            -- Warn an outdated replica even if it missed the closing event.
+            add(root,{check="closed"})
+        elseif root then add(root,data.versions[root])
         elseif subset then for id in pairs(subset) do add(id,data.versions[id]) end
-        else for id,meta in pairs(data.versions) do add(id,meta) end end
-        if #rows>2 then emit(table.concat(rows,"~"),not subset and ("V"..(root or ""))) end
+        else
+            -- Owners attest individually. Replicas already announce a digest
+            -- covering the entire journal in their periodic H/M message.
+            for id,meta in pairs(data.versions) do
+                if meta.ownerGUID==guid then add(id,meta) end
+            end
+        end
+        flush()
     end
     local function observe(sender,f)
         local at=number(f[2],1,9999999999)
@@ -1051,10 +1097,12 @@ do
         local seen=evidence[o.root]
         local t=now()
         if seen and seen.match==false then return "Conflict" end
+        if net.mismatch(o) then return "Version mismatch" end
         if seen and seen.at and t-seen.at<ttl then
             return "Verified"
         elseif seen and seen.witnessed then return "Witnessed"
         elseif seen and seen.peer and t-seen.peer<ttl then return "Replicated" end
+        if replica and replica.peer~=o.customerGUID and replica.expires>GetTime() then return "Replicated" end
         return "Unverified"
     end
     function net.lastCheck(o)
@@ -1336,14 +1384,31 @@ do
             end
         end
         local active=false
+        for _,row in ipairs(state.orders) do
+            if row.stage<=3 then active=true break end
+        end
+        local wasArchived=closed[root]
+        if wasArchived and active then archived=archived-1 closed[root]=nil end
         if not restoring then
             for j=#data.orders,1,-1 do
                 if data.orders[j].root==root then table.remove(data.orders,j) end
             end
         end
+        -- The complete event history remains authoritative. Only discard
+        -- derived cards for fully closed roots, never a partially filled one.
+        if not active then
+            if not wasArchived then archived=archived+1 end
+            data.comments[root],data.verified[root],evidence[root]=nil,nil,nil
+            data.versions[root]=nil
+            -- Retain only references to immutable journal entries in RAM.
+            -- A genuinely new event can still require a complete replay.
+            local ids={}
+            for i,event in ipairs(history[root]) do ids[i]=event.check end
+            closed[root],history[root]=ids,nil
+            return changed
+        end
         for i=#state.orders,1,-1 do
             local row=state.orders[i]
-            if row.stage<=3 then active=true end
             row.rev=#history[root]
             if restoring then data.orders[#data.orders+1]=row
             else table.insert(data.orders,1,row) end
@@ -1357,10 +1422,9 @@ do
         -- does not erase direct observation of the order in this session.
         local seen=evidence[root]
         evidence[root]=nil
-        if active and seen and seen.witnessed and not conflicts[root] then
+        if seen and seen.witnessed and not conflicts[root] then
             evidence[root]={witnessed=true}
         end
-        if not active then data.verified[root]=nil end
         data.versions[root]={owner=base.actor,ownerGUID=base.author,conflict=conflicts[root],rev=#history[root],active=active,
             check=#history[root].."."..checksum(table.concat(bodies,"\n"))}
         return changed
@@ -1369,8 +1433,20 @@ do
         e.check=checksum(e.body)
         if data.journal[e.check] then return false end
         data.journal[e.check]=e.body
-        keys=nil
+        bytes=bytes+#e.body
+        if e.kind=="CREATE" then
+            local prev=authors[e.actor]
+            authors[e.actor]=(prev==nil or prev==e.author) and e.author or false
+        end
+        keys,replica=nil,nil
         local list=history[e.root] or {}
+        if closed[e.root] and not history[e.root] then
+            for i,id in ipairs(closed[e.root]) do
+                local prior=parse(data.journal[id])
+                prior.check=id
+                list[i]=prior
+            end
+        end
         history[e.root]=list
         list[#list+1]=e
         return true
@@ -1379,9 +1455,10 @@ do
         if not index(e) then return end
         local changed=replay(e.root,localEvent and e)
         if localEvent then
-            if emit(e.body,"E"..e.id) and e.kind=="TAKE" then
+            local message=emit(e.body,"E"..e.id)
+            if message and e.kind=="TAKE" then
                 claims[e.id]=math.huge
-                queue[#queue].claim=e.id
+                message.claim=e.id
             end
             advertise(e.root)
         else
@@ -1393,7 +1470,7 @@ do
                 evidence[e.root]={at=e.at,match=true,witnessed=true}
                 data.verified[e.root]=e.at
             end
-            if meta and meta.ownerGUID==guid then advertise(e.root) end
+            if (meta and meta.ownerGUID==guid) or (closed[e.root] and e.author==guid) then advertise(e.root) end
             net.received=net.received+1
             if net.refresh then net.refresh(e.root) end
         end
@@ -1439,6 +1516,7 @@ do
     local function restore()
         evidence={}
         data.verified=data.verified or {}
+        mismatch,authors,live,archived,bytes,replica,closed={},{},{},0,0,nil,{}
         history,results,claims,repair,sequence={},{},{},nil,0
         keys,conflicts,net.conflicts=nil,{},0
         session=tostring(now())..string.format("%06d%06d",math.random(0,999999),math.random(0,999999))
@@ -1556,6 +1634,9 @@ do
         elseif (kind=="M" or kind=="H") and #f==3 then
             inventory()
             local count=number(f[2],0,99999999)
+            if count==#keys and digest==f[3] then
+                replica={peer=peer,expires=GetTime()+ttl}
+            elseif replica and replica.peer==peer then replica=nil end
             if count>0 and digest~=f[3] and #waiting<100 then
                 local known=repair and repair.peer==peer and repair.expires>=GetTime()
                 for _,offer in ipairs(waiting) do
@@ -1660,7 +1741,7 @@ do
         if p.count==p.n then
             packets[key]=nil
             local ok=pcall(dispatch,name,peer,table.concat(p.parts))
-            if not ok then last="Board: invalid packet" end
+            if ok then live[peer]=GetTime()+ttl else last="Board: invalid packet" end
         end
     end
     local elapsed=0
@@ -1807,11 +1888,16 @@ local function quantityDialog(w,data,examples,refresh)
     local pending
     local function commit(o,first,n,confirmed)
         local trust=net.trust(o)
-        if not confirmed and first and o.stage==1 and (trust=="Unverified" or trust=="Conflict") then
+        if not confirmed and first and o.stage==1 and
+            (trust=="Unverified" or trust=="Conflict" or trust=="Version mismatch") then
             pending={order=o,n=n}
             mask.root=o.root
             summary:SetText(o.customer.."   •   "..n.." × "..o.item)
-            checked:SetText(trust=="Conflict" and "Conflicting history. Confirm the quantity with the customer." or net.lastCheck(o))
+            if trust=="Version mismatch" then
+                checked:SetText("Customer v"..net.mismatch(o).." uses an incompatible board.")
+            else
+                checked:SetText(trust=="Conflict" and "Conflicting history. Check with the customer." or net.lastCheck(o))
+            end
             input:ClearFocus()
             f:Hide()
             caution:Show()
@@ -2580,7 +2666,9 @@ local function createBoard()
             GameTooltip:AddLine(trust,.55,.82,1)
         elseif trust then
             GameTooltip:AddDoubleLine("Order history",trust)
-            if trust=="Witnessed" then
+            if trust=="Version mismatch" then
+                GameTooltip:AddLine("Customer v"..net.mismatch(o).." cannot exchange B5 orders.",1,.6,.15,true)
+            elseif trust=="Witnessed" then
                 GameTooltip:AddLine("Seen directly this session. The balance may have changed.",1,.85,.35,true)
             end
             GameTooltip:AddLine(net.lastCheck(o),1,.82,.4)
@@ -2634,7 +2722,7 @@ local function createBoard()
     end
     local trustColors={
         ["Your order"]="8cd1ff",Verified="55ff88",Witnessed="ffdd55",
-        Replicated="ff9933",Unverified="ff6655",Conflict="ff4444",
+        Replicated="ff9933",Unverified="ff6655",Conflict="ff4444",["Version mismatch"]="ff8877",
     }
     local lastTick
     local function tick(stamp)
@@ -2651,7 +2739,8 @@ local function createBoard()
                 local trust=o.stage==1 and net.trust(o)
                 if trust then
                     local color=trustColors[trust]
-                    c.tag:SetText("|cff"..color..trust.."|r")
+                    local label=trust=="Version mismatch" and "Ver. mismatch" or trust
+                    c.tag:SetText("|cff"..color..label.."|r")
                 else
                     c.tag:SetText((net.data and not o.sample and o.stage==2) and (net.pending(o) and "Pending" or "Provisional") or (o.parts and (#o.parts.." parts") or B.columns[o.stage]))
                 end

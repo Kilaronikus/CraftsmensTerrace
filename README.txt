@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.3.4a | Forever 16001
+Craftsmen's Terrace 0.3.5 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -68,10 +68,14 @@ On Open cards, Your order identifies the customer locally. Verified means
 a fresh direct publication or matching customer report within 90 seconds.
 Witnessed means you saw the publication or a matching customer report this
 session. Partial claims preserve this status. It cannot pass through a relay.
-Replicated means another guild client recently reported a matching copy.
+Replicated means another client reported a matching order or whole journal.
 These labels cannot guarantee availability. Reloading or changing guilds
 clears live evidence. The tooltip retains the last customer match time.
-Unverified and Conflict require Take Anyway, including when dragging.
+Unverified, Conflict and Ver. mismatch require Take Anyway, including by drag.
+Version mismatch means a recent probe saw an incompatible customer client.
+This advisory expires after 90 seconds. Legacy replies have no GUID, so it
+uses the name only when it maps to one known author. Use /cterrace ping
+to check again. A recent B5 message from that GUID takes precedence.
 A conflicting customer report revokes the witness. A red Conflict can
 also indicate conflicting legacy actions. Check with the customer.
 No guild notes, messages of the day or guild information are modified.
@@ -91,10 +95,14 @@ One automatic guild check runs four seconds after login or joining a guild.
 /cterrace ping repeats the check. Wait 10 seconds, then /cterrace users.
 Replies show versions from the last check. Incoming requests from the past
 minute appear separately. Self echoes do not count as other clients.
+Diagnostics shows event body size in KiB, fully archived orders and queued
+messages. This measures journal payloads only. Closed orders retain their
+full history but discard redundant cards. Live changes preempt repairs.
 Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.3.5 - compact closed orders, priority live traffic and version warnings.
 Changelog 0.3.4a - session-only Witnessed status for directly observed orders.
 Changelog 0.3.4 - B5 journal recovery, GUIDs and claim grace period.
 Changelog 0.3.3a - distinguish your own orders from unverified copies.

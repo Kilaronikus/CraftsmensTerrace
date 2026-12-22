@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.2.2a | Forever 16001
+Craftsmen's Terrace 0.2.2d | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the local board. Esc closes it.
 Drag the title, scroll each column with the wheel, hover to see related parts.
@@ -9,7 +9,17 @@ how many to take, release, mark ready, send back to work or confirm. Use the
 slider, enter a whole number or select Max. Accept applies the change.
 Cancel leaves the order untouched. Disable partial fulfillment for whole orders.
 Each split keeps the original posting time and gets a separate ID. Release
-restores a matching open balance of the same order. Other orders stay separate.
+restores a matching open balance of the same order.
+Merge with existing order adds to the oldest compatible Open card. Check the
+preview before submitting. Uncheck to keep a separate order. Different notes,
+types, partial settings or totals over 9999 keep cards separate.
+In Progress and Ready automatically show compatible parts of one order for
+one crafter on a single card. Each part keeps its ID and timestamps.
+Partial actions use the oldest acceptance in In Progress or the earliest
+ready time in Ready. The gold timer follows the oldest remaining part.
+Group by Item folds cards from different customers. Click a group to reveal its
+cards, then click or drag individual cards. Samples stay separate.
+Hover over an order to check its total and the quantities in each stage.
 Type the start of a name to see up to six matches from bags, past orders and
 examples. Click a suggestion or press Enter for the first match. Tab keeps
 your text. You can also drop a bag item onto the order name field.
@@ -37,6 +47,8 @@ SavedVariables = loaded and Loads increased by one. No guild is required.
 /cterrace sync only tests the request/response path. No orders are sent.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.2.2d - combined work cards and oldest-first partial actions.
+Changelog 0.2.2c - Open order merging, item groups and per-order totals.
 Changelog 0.2.2a - partial fulfillment, linked parts and quantity selection.
 Changelog 0.2.1c - three columns, automatic archiving and work timers per attempt.
 Changelog 0.2.1b - interactive samples and synchronized card, tooltip and detail timers.

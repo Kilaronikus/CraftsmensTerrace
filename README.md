@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.2.2a** supports local orders with partial fulfillment. Guild
+Version **0.2.2d** supports local orders with partial fulfillment. Guild
 messages currently carry connectivity probes only.
 
 ## Install
@@ -19,9 +19,22 @@ Restart the client for a new installation.
 3. Drag a card from **Open** to **In Progress**, choose a quantity and accept.
 4. Move finished items to **Ready**. Select **Confirm Receipt** to archive them.
 
+**Merge with existing order** adds quantity to a matching Open card and
+preserves its timer. In Progress and Ready each show one card for compatible
+parts of the same order assigned to the same crafter. Partial actions use the
+oldest part in that stage first. Hover to see the individual IDs and timers.
+**Group by Item** optionally folds cards from different customers. Click a
+group to reveal its actionable cards.
+
 Use **Show Samples** for temporary practice orders. Local orders persist per
 character in `CraftsmensTerraceDB`. Run `/cterrace debug` to inspect the client
 build, saved data and guild connectivity.
+
+## Tests
+
+Install Python and the `lupa` package, then run `python tests/board.py`.
+The tests run Core.lua under Lua 5.1 with simulated WoW events and frames.
+Check the actual layout, mouse input and guild delivery in the client.
 
 ## Packaging
 

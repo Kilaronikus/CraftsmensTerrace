@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Craftsmen's Terrace
-## Version: 0.2.2a
+## Version: 0.2.2d
 ## Notes: Local order management and guild diagnostics
 ## SavedVariables: CraftsmensTerraceDB
 Core.lua

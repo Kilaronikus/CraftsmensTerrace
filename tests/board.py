@@ -1,0 +1,396 @@
+from lupa.lua51 import LuaRuntime
+from pathlib import Path
+code=(Path(__file__).resolve().parents[1] / "Core.lua").read_text(encoding="utf-8")
+def run(r,check,expected,enum=True,old=None):
+    vm=LuaRuntime()
+    vm.execute("""
+    SlashCmdList={}; events={}; name="CraftsmensTerrace"
+    function CreateFrame()
+      return setmetatable({
+        RegisterEvent=function(_,e) events[e]=true end,
+        SetScript=function(_,e,f) if e=="OnEvent" then fire=f end end,
+        CreateTexture=CreateFrame, CreateFontString=CreateFrame,
+        SetText=function(_,s) report=s end
+      },{__index=function() return function() end end})
+    end
+    function GetBuildInfo() return '1.60.1','71542','date',16001 end
+    function GetLocale() return 'enUS' end
+    function IsInGuild() return true end
+    function GetTime() return 50 end
+    function time() return 1234 end
+    function print(s) log=s end
+    C_Timer={After=function(_,f) timer=f end}
+    C_ChatInfo={SendAddonMessage=function(p,m,c) assert(p=='CTerrace01' and c=='GUILD'); message=m; return sendCode end}
+    sendCode=0
+    """)
+    if enum: vm.execute("Enum={RegisterAddonMessagePrefixResult={Success=7,DuplicatePrefix=8,InvalidPrefix=9,MaxPrefixes=10},SendAddonMessageResult={Success=0,NotInGuild=10}}")
+    for key,value in [('RegisterAddonMessagePrefix',r),('IsAddonMessagePrefixRegistered',check)]:
+        if value: vm.execute('C_ChatInfo.'+key+'=function(p) assert(p=="CTerrace01"); '+value+' end')
+    g=vm.globals()
+    if old: g.CraftsmensTerraceDB=vm.table_from(old,recursive=True)
+    vm.execute(code,"CraftsmensTerrace")
+    vm.execute("fire(nil,'ADDON_LOADED',name); cmd=SlashCmdList.CRAFTSMENSTERRACE; cmd('debug')")
+    assert bool(g.events.CHAT_MSG_ADDON)==expected and 'Prefix registered = '+str(expected).lower() in g.report,g.report
+    return vm
+for r,c,e in [('return 7',None,1),('return 8',None,1),('return 9',None,0),('return 10',None,0),('return 7','return false',0),('return false','return true',1),('return true','error(1)',1),('error(1)',None,0),('return nil',None,0),(None,None,0),('return 42',None,0)]:
+    run(r,c,bool(e))
+run('return true',None,True,False)
+run('return false',None,False,False)
+v=run('return 0','return true',True,False,dict(loads=1,test='OPEN x1 #100',keep=99))
+v.execute("assert(CraftsmensTerraceDB.test=='OPEN x1 #100'); cmd('test'); cmd('debug'); assert(report:find('pending')); fire(nil,'PLAYER_LOGOUT')")
+db=dict(v.globals().CraftsmensTerraceDB)
+w=run('return 7','return true',True,True,db)
+assert db['test'] in w.globals().report and w.globals().CraftsmensTerraceDB.keep==99
+w.execute("""
+assert(report:find('restored') and report:find('Loads = 3'))
+cmd('ping'); assert(timer and message:match('^QP'))
+local id=message:sub(2)
+for i=1,2 do fire(nil,'CHAT_MSG_ADDON','CTerrace01','R'..id,'GUILD','Bob') end
+timer(); cmd('debug'); assert(report:find('Peers = 1'))
+sendCode=10; fire(nil,'CHAT_MSG_ADDON','CTerrace01','QS123456','GUILD','A')
+cmd('debug'); assert(report:find('NotInGuild'))
+cmd('clearlogs'); cmd('debug'); assert(report:find('restored'))
+""")
+ui="""
+UISpecialFrames={}; stamp=100000; function GetServerTime() return stamp end
+function UnitGUID() return "me" end
+function UnitName() return "Arthur" end
+function apiLevel() return 2 end
+elements={}; slots={}; buttons={}
+api={GetFrameLevel=apiLevel}
+function api:SetScript(key,f) self[key]=f end
+function api:SetText(s) self.text=s; if self.kind=="Button" then buttons[s]=self end end
+function api:GetText() return self.text end
+function api:Hide() self.visible=false; if self.OnHide then self:OnHide() end end
+function api:Show() self.visible=true; if self.OnShow then self:OnShow() end end
+function api:IsShown() return self.visible end
+function api:GetWidth() return 1024 end
+function api:GetHeight() return 768 end
+function api:SetScale(n) self.scale=n end
+function api:GetScale() return self.scale end
+function CreateFrame(kind,key,parent)
+ local f=setmetatable({visible=true,kind=kind,parent=parent},{__index=api})
+ if key then _G[key]=f end
+ table.insert(elements,f)
+ return f
+end
+for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetWidth SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
+function api:HookScript(key,fn) local prior=self[key]; self[key]=function(...) if prior then prior(...) end; fn(...) end end
+function api:SetChecked(v) self.checked=v end
+function api:GetChecked() return self.checked end
+function api:GetThumbTexture() return self end
+function api:SetValue(v) self.val=v; if self.OnValueChanged then self:OnValueChanged(v) end end
+function api:CreateTexture() return CreateFrame('Texture') end
+function api:CreateFontString() return CreateFrame('FontString') end
+UIParent=CreateFrame('Root'); GameTooltip=CreateFrame('Tooltip')
+cmd('')
+board=CraftsmensTerraceBoard
+for _,f in ipairs(elements) do if f.clock then table.insert(slots,f) end end
+assert(#slots==18 and board.scale<=1 and #UISpecialFrames==1)
+"""
+w.execute(ui)
+w.execute('buttons["Show Samples"]:OnClick()')
+w.execute("""
+assert(slots[1].qty.text=="500" and slots[1].tag.text=="Open" and slots[2].tag.text=="Open")
+assert(slots[1].clock.text=="01:24:15" and slots[8].clock.text=="1d 01:20:34")
+assert(not slots[19])
+stamp=stamp+1; board:OnUpdate(1)
+assert(slots[1].clock.text=="01:24:16")
+slots[1]:OnEnter()
+assert(slots[7].glow.visible and slots[13].glow.visible and not slots[2].glow.visible)
+slots[1]:OnLeave()
+slots[1]:OnMouseWheel(-1)
+assert(slots[1].order.id=="0128" and slots[7].order.id=="0127-1")
+slots[1]:OnMouseWheel(-1); slots[1]:OnMouseWheel(-1)
+assert(slots[6].order.id=="0134")
+buttons["Hide Samples"]:OnClick()
+for _,c in ipairs(slots) do assert(not c.visible and not c.order) end
+cmd(''); assert(not board.visible); cmd(''); assert(board.visible)
+assert(CraftsmensTerraceDB.preview.hidden)
+""")
+saved=dict(w.globals().CraftsmensTerraceDB)
+saved["preview"]=dict(saved["preview"])
+z=run('return 0','return true',True,False)
+z.globals().CraftsmensTerraceDB.preview=z.table_from(saved["preview"])
+z.execute(ui.replace('stamp=100000','stamp=100100'))
+z.execute("""
+assert(not slots[1].visible)
+buttons["Show Samples"]:OnClick()
+assert(slots[1].clock.text=="01:24:15")
+buttons["Diagnostics"]:OnClick(); assert(not board.visible)
+""")
+w.execute("""
+fields={}
+for _,f in ipairs(elements) do if f.kind=='EditBox' then if f.OnEnterPressed and not f.OnReceiveDrag then amount=f else table.insert(fields,f) end end; if f.kind=='Slider' then slider=f end end
+function click(key) local b=buttons[key]; assert(b and b.visible and b.text==key,key); b:OnClick() end
+function action(i,key) slots[i]:OnMouseUp("RightButton"); click(key); if amount.parent.parent.visible then click("Accept") end end
+click("+ New Order")
+local data=CraftsmensTerraceDB.localBoards.me
+click("Create Order"); assert(#data.orders==0)
+fields[1]:SetText(" Healing Potion ")
+for _,q in ipairs({"0","-10","1.2","1e3","10000"}) do
+ fields[2]:SetText(q); click("Create Order"); assert(#data.orders==0)
+end
+fields[2]:SetText("20"); fields[3]:SetText("Test"); click("Supply"); click("Create Order")
+local o=slots[1].order; assert(o.item=="Healing Potion" and o.kind==2 and o.qty==20)
+action(1,"Edit"); fields[2]:SetText("30"); click("Save"); assert(o.qty==30)
+action(1,"Take Order"); assert(slots[7].order==o and o.crafter=="Arthur")
+action(7,"Release Order"); assert(o.stage==1 and not o.crafter)
+action(1,"Take Order"); action(7,"Mark as Ready"); action(13,"Back to Work")
+action(7,"Mark as Ready"); stamp=stamp+80
+action(13,"Duplicate"); click("Create Order")
+action(13,"Confirm Receipt")
+stamp=stamp+25; board:OnUpdate(1); assert(o.stage==5 and o.archived==o.finished and o.finished-o.posted==80 and not slots[13].visible)
+assert(#data.orders==2 and slots[1].order.id~=o.id and slots[1].order.note=="Test")
+action(1,"Cancel Order"); assert(slots[1].visible); click("Cancel Order"); assert(not slots[1].visible)
+""")
+w.execute("""
+function GetCursorPosition() return 100,200 end
+C_Container={GetContainerNumSlots=function(b) return b==0 and 1 or 0 end, GetContainerItemLink=function() return "item:111" end}
+C_Item={GetItemInfo=function() return "Healing Brew",nil,nil,nil,nil,nil,nil,nil,nil,123 end}
+click("+ New Order")
+fields[1]:SetText("HEa"); fields[1]:OnTextChanged(true)
+local n=0
+for _,el in ipairs(elements) do
+ if el.entry and el.visible then assert(el.entry.title:sub(1,3)=="Hea"); n=n+1 end
+ if el.kind=="CheckButton" and el.parent==board then mine=el end
+end
+assert(n==3); fields[1]:OnEnterPressed(); assert(fields[1].text=="Healing Brew")
+click("Create Order")
+local o=slots[1].order; assert(o.itemID==111)
+function api:GetEffectiveScale() return 1 end
+function api:ClearAllPoints() end
+function api:IsMouseOver() return self==target end
+function drag(a,b)
+ target=slots[b].parent; slots[a]:OnMouseDown(); slots[a]:OnDragStart(); slots[a]:OnDragStop(); if amount.parent.parent.visible then click("Accept") end
+end
+stamp=stamp+20; drag(1,13); assert(o.stage==1)
+drag(1,7); assert(o.stage==2 and o.accepted-o.posted==20)
+stamp=stamp+10; drag(7,1); assert(not o.accepted and slots[1].clock.text=="00:00:30")
+stamp=stamp+3; drag(1,7); assert(slots[7].phase.text=="00:00:00" and slots[7].clock.text=="00:00:33")
+stamp=stamp+8; drag(7,13); assert(o.ready-o.accepted==8)
+stamp=stamp+4; drag(13,7); assert(slots[7].phase.text=="00:00:12" and slots[7].clock.text=="00:00:45")
+stamp=stamp+5; drag(7,13); assert(o.ready-o.accepted==17)
+slots[13]:OnMouseDown(); action(13,"Confirm Receipt")
+assert(o.stage==5 and o.finished-o.posted==50 and not slots[13].visible)
+click("Show Samples")
+local demo=slots[1].order
+assert(demo.sample)
+drag(1,7); assert(slots[7].order==demo and slots[7].phase.text=="00:00:00")
+local frozen=demo.accepted
+local tooltip={}
+function GameTooltip:IsOwned(c) return c==slots[7] end
+function GameTooltip:AddDoubleLine(k,v) tooltip[k]=v end
+slots[7]:OnEnter(); stamp=stamp+6; board:OnUpdate(0.01)
+assert(tooltip["In Progress"]=="00:00:06" and slots[7].phase.text=="00:00:06")
+assert(tooltip["Time since posted"]==slots[7].clock.text and demo.accepted==frozen)
+slots[7]:OnLeave()
+drag(7,13); stamp=stamp+4; slots[13]:OnMouseDown(); slots[13]:OnMouseUp("LeftButton")
+stamp=stamp+2; board:OnUpdate(0.1)
+local found=false
+for _,e in ipairs(elements) do if e.text and e.text:find("Total "..slots[13].clock.text,1,true) then found=true end end
+assert(found)
+click("Confirm Receipt"); click("Accept")
+assert(demo.stage==5 and demo.finished-demo.ready==6 and demo.ready-demo.accepted==6 and #CraftsmensTerraceDB.localBoards.me.orders==3)
+mine.GetChecked=function() return true end; mine:OnClick()
+assert(not slots[1].visible and not slots[13].visible)
+function GetCursorInfo() return "item",111,"item:111" end
+function ClearCursor() dropped=true end
+click("+ New Order"); fields[1]:OnReceiveDrag(); assert(dropped and fields[1].text=="Healing Brew")
+click("Close")
+""")
+savedOrder=dict(w.globals().CraftsmensTerraceDB.localBoards.me.orders[3])
+legacy=dict(savedOrder,stage=4,archived=None)
+active=dict(savedOrder,stage=2,accepted=199970,since=199998,spent=[100,3,0],ready=None,finished=None,archived=None)
+u=run('return 0','return true',True,False,dict(localBoards={"me":{"serial":3,"orders":[legacy,savedOrder,active]}}))
+u.execute(ui.replace("stamp=100000","stamp=200000"))
+u.execute("""
+local orders=CraftsmensTerraceDB.localBoards.me.orders
+assert(orders[1].stage==5 and orders[1].archived==orders[1].finished and orders[1].qty==30)
+assert(orders[2].stage==5 and slots[7].order==orders[3] and slots[7].phase.text=="00:00:30")
+assert(not slots[1].visible and not slots[13].visible and not slots[8].visible)
+""")
+w.execute("""
+function part(idx,command,n)
+ slots[idx]:OnMouseDown()
+ slots[idx]:OnMouseUp("RightButton")
+ click(command)
+ assert(amount.parent.parent.visible)
+ amount:SetText(tostring(n)); amount:OnTextChanged(true); click("Accept")
+end
+click("+ New Order"); fields[1]:SetText("Iron Bar"); fields[2]:SetText("500"); click("Create Order")
+local root=slots[1].order
+target=slots[7].parent; slots[1]:OnMouseDown(); slots[1]:OnDragStart(); slots[1]:OnDragStop()
+assert(amount.text=="500")
+slider:SetValue(210); assert(amount.text=="210")
+click("-"); assert(amount.text=="209"); click("+"); click("Max"); assert(amount.text=="500")
+for _,bad in ipairs({"0","-1","12.2","501","1e1",""}) do
+ amount:SetText(bad); click("Accept"); assert(root.qty==500 and amount.parent.parent.visible)
+end
+click("Cancel"); assert(root.qty==500 and not slots[7].visible)
+stamp=stamp+10; part(1,"Take Order",200)
+local a=slots[7].order
+assert(a.root==root.id and a.id~=root.id and root.qty==300 and a.qty==200 and a.posted==root.posted)
+stamp=stamp+15; part(7,"Mark as Ready",80)
+local ready=slots[13].order
+assert(ready.qty==80 and a.qty==120 and ready.accepted==a.accepted and ready.id~=a.id)
+stamp=stamp+5; part(7,"Release Order",20)
+assert(root.qty==320 and a.qty==100 and a.accepted==ready.accepted)
+part(13,"Back to Work",30)
+assert(slots[7].order.qty==130 and #slots[7].order.parts==2 and slots[7].phase.text=="00:00:20" and ready.qty==50)
+part(13,"Confirm Receipt",25)
+assert(ready.qty==25)
+local total,ids=0,{}
+for _,o in ipairs(CraftsmensTerraceDB.localBoards.me.orders) do
+ if o.root==root.id then
+ assert(not ids[o.id] and o.qty>0 and o.posted==root.posted)
+ ids[o.id]=true; total=total+o.qty
+ end
+end
+assert(total==500)
+click("+ New Order"); fields[1]:SetText("Silk Cloth"); fields[2]:SetText("90")
+for _,el in ipairs(elements) do if el.kind=="CheckButton" and el~=mine then el:SetChecked(false) end end
+click("Create Order"); action(1,"Take Order")
+assert(slots[7].order.qty==90 and slots[7].order.partial==false)
+""")
+store=w.globals().CraftsmensTerraceDB.localBoards.me
+plain=dict(store); plain['orders']=[dict(row) for row in store.orders.values()]
+z=run('return 0','return true',True,False,dict(localBoards={"me":plain}))
+z.execute(ui.replace('stamp=100000','stamp=100500'))
+z.execute("""
+assert(slots[1].order.qty==320 and slots[13].order.qty==25 and slots[7].order.qty==90)
+local previous=CraftsmensTerraceDB.localBoards.me.partSerial
+slots[1]:OnMouseUp('LeftButton'); buttons["Take Order"]:OnClick()
+for _,e in ipairs(elements) do if e.kind=="EditBox" and e.OnEnterPressed and not e.OnReceiveDrag then e:SetText("10"); e:OnEnterPressed() end end
+assert(slots[1].order.qty==310 and slots[7].order.qty==140 and CraftsmensTerraceDB.localBoards.me.partSerial==previous+1)
+""")
+print("Split, return, rework, partial archive, validation, opt-out and reload passed")
+w.execute("""
+local checks={}
+for _,e in ipairs(elements) do if e.kind=="CheckButton" then table.insert(checks,e) end end
+local grouping,merge=checks[1],checks[4]
+local data=CraftsmensTerraceDB.localBoards.me
+function create(n,msg,stack)
+ click("+ New Order"); fields[1]:SetText("Test Ore"); fields[2]:SetText(tostring(n)); fields[3]:SetText(msg or "")
+ if stack==false then merge:SetChecked(false) end
+ fields[2]:OnTextChanged(true)
+ click("Create Order")
+end
+create(20)
+local base=slots[1].order
+local len=#data.orders
+stamp=stamp+20; create(10)
+assert(base.qty==30 and slots[1].order==base and #data.orders==len and base.posted==stamp-20)
+part(1,"Take Order",20)
+local work=slots[7].order
+stamp=stamp+19
+create(5)
+assert(work.qty==20 and base.qty==15)
+part(1,"Take Order",15)
+assert(slots[7].order.qty==35 and #slots[7].order.parts==2 and slots[7].phase.text=="00:00:19")
+stamp=stamp+10; create(10)
+local newer=slots[1].order
+assert(newer.posted==stamp and newer.root~=base.root and newer.qty==10)
+create(2,"Different")
+create(3,"",false)
+assert(slots[1].order.qty==3 and slots[2].order.qty==2 and newer.qty==10)
+grouping:SetChecked(true); grouping:OnClick()
+assert(slots[1].order.qty==3 and slots[2].order.qty==2 and slots[3].order==newer)
+assert(slots[7].order.qty==35 and slots[7].order.parts and not slots[7].order.members)
+local tip={}
+function GameTooltip:AddDoubleLine(label,value) tip[label]=value end
+slots[7]:OnEnter()
+assert(tip["Total requested  #"..base.root]=="35" and tip["In Progress qty"]=="35" and slots[7].glow.visible)
+assert(tip["#"..work.id.."  ×20"]=="00:00:29")
+slots[7]:OnLeave()
+grouping:SetChecked(false); grouping:OnClick()
+assert(slots[1].order.qty==3 and slots[7].order.parts[1]==work and work.qty==20)
+part(7,"Mark as Ready",25)
+assert(work.stage==3 and work.qty==20 and base.qty==10 and base.stage==2)
+assert(slots[7].order==base and slots[7].phase.text=="00:00:10")
+assert(slots[13].order.qty==25 and slots[13].order.parts[1]==work)
+stamp=stamp+6
+part(13,"Confirm Receipt",22)
+assert(work.stage==5 and slots[13].order.qty==3 and slots[13].phase.text=="00:00:06")
+assert(slots[7].order.qty==10)
+create(9999,"Limit"); create(1,"Limit"); assert(slots[1].order.qty==1 and slots[2].order.qty==9999)
+""")
+print("Merge, new root, opt-out, limits, grouping and stats passed")
+# Verify multi-customer demo groups, collapse and independent persistence.
+demo=run("return 0","return true",True,False)
+demo.execute(ui)
+demo.execute("""
+buttons["Show Samples"]:OnClick()
+for _,el in ipairs(elements) do
+ if el.kind=="CheckButton" and el.parent==board then
+  group=el
+  break
+ end
+end
+group:SetChecked(true); group:OnClick()
+local h=slots[2].order
+assert(h.qty==50 and h.count==2 and #h.members==2)
+slots[2]:OnMouseUp("LeftButton")
+assert(slots[3].order.qty==30 and slots[4].order.qty==20)
+slots[2]:OnMouseUp("LeftButton")
+assert(slots[2].order.qty==50 and #CraftsmensTerraceDB.localBoards.me.orders==0)
+""")
+print("Multi-customer sample groups passed")
+
+# Existing 0.2.2c records arrive newest first. Rebuild after /reload without
+# serializing the temporary card. Different terms and identities stay separate.
+def work_board(records, grouped=False, serial=3):
+    state = dict(serial=4, partSerial=serial, orders=records, grouped=grouped)
+    vm = run("return 0", "return true", True, False, dict(localBoards={"me": state}))
+    vm.execute(ui)
+    vm.execute("""
+    function move(slot,label,n)
+        slots[slot]:OnMouseUp("LeftButton")
+        buttons[label]:OnClick()
+        for _,e in ipairs(elements) do
+            if e.kind=="EditBox" and e.OnEnterPressed and not e.OnReceiveDrag then
+                e:SetText(tostring(n))
+                e:OnEnterPressed()
+            end
+        end
+    end
+    """)
+    return vm
+
+oldest = dict(id="L0004-P2", root="L0004", stage=2, qty=20, kind=1, item="Healing Potion",
+              customer="Sarinn", crafter="Sarinn", posted=99000, accepted=99937)
+latest = dict(oldest, id="L0004-P3", qty=15, accepted=99956)
+for change in (dict(crafter="Jaina"), dict(root="L0005"), dict(customer="Uther"),
+               dict(note="COD"), dict(kind=2), dict(item="Mana Potion"), dict(partial=False)):
+    case = work_board([dict(latest, **change), oldest])
+    case.execute("assert(slots[7].order.qty==15 and slots[8].order.qty==20)")
+
+fifo = work_board([latest, oldest], True)
+fifo.execute("""
+assert(slots[7].qty.text=="35" and not slots[8].visible)
+assert(slots[7].phase.text=="00:01:03")
+move(7,"Mark as Ready",25)
+assert(slots[7].qty.text=="10" and slots[7].phase.text=="00:00:44")
+assert(slots[13].qty.text=="25" and slots[13].order.parts[1].id=="L0004-P2")
+""")
+stored = fifo.globals().CraftsmensTerraceDB.localBoards.me
+records = [dict(row) for row in stored.orders.values()]
+assert len(records)==3 and all("parts" not in row for row in records)
+restored = work_board(records, False, stored.partSerial)
+restored.execute("""
+assert(slots[13].qty.text=="25" and slots[7].qty.text=="10")
+stamp=stamp+10
+move(13,"Back to Work",22)
+assert(slots[13].order.qty==3 and slots[7].order.qty==32)
+assert(slots[7].phase.text=="00:01:13")
+move(7,"Release Order",25)
+assert(slots[1].order.qty==25 and slots[7].order.qty==7)
+assert(slots[7].phase.text=="00:00:54" and slots[13].order.qty==3)
+""")
+mixed = work_board([latest, oldest, dict(latest, id="L0005",root="L0005",customer="Uther")],True)
+mixed.execute("""
+assert(slots[7].order.count==2 and slots[7].order.qty==50)
+slots[7]:OnMouseUp("LeftButton")
+assert(slots[8].order.qty==35 and slots[9].order.qty==15)
+""")
+print("FIFO by active stage, reload, release, identity and nested grouping passed")

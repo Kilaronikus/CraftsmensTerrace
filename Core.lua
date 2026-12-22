@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.2.2a"
+local prefix, version = "CTerrace01", "0.2.2d"
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
 local db, registered, token, started, panel, box
@@ -232,9 +232,8 @@ local function phaseTime(o,i,stamp)
     end
     return first and math.max(0,(last or stamp)-first) or 0
 end
-local function transition(o,primary)
+local function transition(o,primary,stamp)
     local stage = o.stage
-    local stamp=now()
     if primary then
         if stage==1 then o.crafter,o.accepted = UnitName("player"),stamp
         elseif stage==2 then o.ready = stamp
@@ -355,7 +354,7 @@ local function itemSearch(f,name,qty,note,data,examples)
 end
 
 -- Only the moved part changes stage. The original retains its clocks and ID.
-local function movePart(store,o,forward,amount)
+local function movePart(store,o,forward,amount,stamp)
     local list=store.orders
     if not amount or amount<1 or amount>o.qty or amount%1~=0 or
        (o.partial==false and amount~=o.qty) or not B.columns[o.stage] then return end
@@ -381,11 +380,56 @@ local function movePart(store,o,forward,amount)
         for k,v in pairs(o) do moved[k]=v end
         store.partSerial=(store.partSerial or 0)+1
         moved.id=o.root.."-P"..store.partSerial
+        moved.additions=nil
         moved.qty=amount
         o.qty=o.qty-amount
         table.insert(list,1,moved)
     end
-    transition(moved,forward)
+    transition(moved,forward,stamp)
+    return moved
+end
+
+local function itemKey(o)
+    if o.itemID then return "id:"..o.itemID end
+    return "name:"..o.item:lower()
+end
+
+-- Work cards are disposable views. Only their constituent records enter SavedVariables.
+local function sameWork(a,b)
+    return a.root==b.root and a.stage==b.stage and a.customer==b.customer
+        and a.crafter==b.crafter and a.kind==b.kind and itemKey(a)==itemKey(b)
+        and (a.note or "")==(b.note or "") and (a.partial~=false)==(b.partial~=false)
+        and (not a.guild)==(not b.guild) and (not a.sample)==(not b.sample)
+end
+local function oldestFirst(a,b)
+    local ta,tb=a.ready or a.accepted or a.posted,b.ready or b.accepted or b.posted
+    if ta~=tb then return ta<tb end
+    if a.accepted and b.accepted and a.accepted~=b.accepted then return a.accepted<b.accepted end
+    local sa,sb=tonumber(a.id:match("%-P(%d+)$")) or 0,tonumber(b.id:match("%-P(%d+)$")) or 0
+    if sa~=sb then return sa<sb end
+    return a.id<b.id
+end
+
+local function moveQuantity(store,order,forward,amount)
+    local stamp=now()
+    if not order.parts then return movePart(store,order,forward,amount,stamp) end
+    if not amount or amount%1~=0 or amount<1 or amount>order.qty
+        or (order.partial==false and amount~=order.qty) then return end
+    -- Validate the entire selection before applying any part of a FIFO move.
+    local live,total={},0
+    for _,row in ipairs(store.orders) do live[row]=true end
+    for _,part in ipairs(order.parts) do
+        if not live[part] or not sameWork(order,part) or part.qty<1 then return end
+        total=total+part.qty
+    end
+    if total~=order.qty then return end
+    local moved
+    for _,part in ipairs(order.parts) do
+        local take=math.min(amount,part.qty)
+        moved=movePart(store,part,forward,take,stamp)
+        amount=amount-take
+        if amount==0 then break end
+    end
     return moved
 end
 
@@ -453,7 +497,7 @@ local function quantityDialog(w,data,examples,refresh)
         if not n then sync(nil) return end
         local moved
         if order.stage==stage and order.qty==limit then
-            moved=movePart(order.sample and demo or data,order,forward,n)
+            moved=moveQuantity(order.sample and demo or data,order,forward,n)
         end
         mask:Hide()
         if not moved then say("Order changed. Select the card again.") end
@@ -468,7 +512,7 @@ local function quantityDialog(w,data,examples,refresh)
     mask:Hide()
     local function request(o,first)
         if o.qty==1 or o.partial==false or (o.stage==1 and not first) then
-            refresh(movePart(o.sample and demo or data,o,first,o.qty))
+            refresh(moveQuantity(o.sample and demo or data,o,first,o.qty))
             return
         end
         order,forward,stage,limit=o,first,o.stage,o.qty
@@ -483,6 +527,19 @@ local function quantityDialog(w,data,examples,refresh)
         input:HighlightText()
     end
     return request,mask
+end
+
+local function mergeTarget(orders,draft)
+    local key,best=itemKey(draft)
+    for _,o in ipairs(orders) do
+        if o.stage==1 and not o.sample and not o.guild and o.customer==draft.customer
+            and o.kind==draft.kind and itemKey(o)==key and (o.note or "")==draft.note
+            and (o.partial~=false)==draft.partial and o.qty+draft.qty<=9999
+            and (not best or o.posted<best.posted) then
+            best=o
+        end
+    end
+    return best
 end
 
 local function orderDialog(w,data,refresh,examples,request)
@@ -520,7 +577,30 @@ local function orderDialog(w,data,refresh,examples,request)
     local partial=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
     partial:SetPoint("TOPLEFT",17,-226)
     partial:SetSize(25,25)
-    textAt(partial,"GameFontNormal",28,6,300):SetText("Allow partial fulfillment")
+    textAt(partial,"GameFontNormal",28,6,186):SetText("Allow partial fulfillment")
+    local merge=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
+    merge:SetPoint("TOPLEFT",230,-226)
+    merge:SetSize(25,25)
+    textAt(merge,"GameFontNormal",28,6,190):SetText("Merge with existing order")
+    local function draftFor(item,amount)
+        local match=lookup(item)
+        return {item=item,qty=amount,kind=kind,note=note:GetText(),customer=UnitName("player"),
+            partial=not not partial:GetChecked(),itemID=match and match.id,
+            icon=match and match.icon or "Interface\\Icons\\INV_Misc_Note_01"}
+    end
+    local function previewMerge()
+        if current or not editing then return end
+        local item=name:GetText():match("^%s*(.-)%s*$")
+        local n=tonumber(qty:GetText())
+        local target
+        if merge:GetChecked() and item~="" and qty:GetText():match("^%d+$") and n and n>0 then
+            target=mergeTarget(data.orders,draftFor(item,n))
+        end
+        warning:SetText(target and ("Open #"..target.id.."    "..target.qty.." + "..n.." = "..(target.qty+n)) or "")
+    end
+    for _,field in ipairs({name,qty,note}) do field:HookScript("OnTextChanged",previewMerge) end
+    merge:SetScript("OnClick",previewMerge)
+    partial:SetScript("OnClick",previewMerge)
     local timing={}
     for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",8+146*(i-1),234,145,"CENTER") end
     local function updateTiming(stamp)
@@ -543,6 +623,7 @@ local function orderDialog(w,data,refresh,examples,request)
         for i,b in ipairs(types) do
             b:SetText(i==n and ("[ "..B.kinds[i].." ]") or B.kinds[i])
         end
+        previewMerge()
     end
     for i,title in ipairs(B.kinds) do
         types[i]=button(f,119+(i-1)*104,202,100,title,function() selectKind(i) end)
@@ -555,6 +636,7 @@ local function orderDialog(w,data,refresh,examples,request)
         warning:SetText("")
         local creating = not o or mode=="copy"
         if creating then current=nil end
+        if creating then merge:Show() merge:SetChecked(true) else merge:Hide() end
         if not editing and not o.sample then duplicate:Show() else duplicate:Hide() end
         updateTiming(now())
         heading:SetText(creating and "New Order" or ((o.sample and "Sample " or "").."#"..o.id.."   "..B.columns[o.stage]))
@@ -579,6 +661,7 @@ local function orderDialog(w,data,refresh,examples,request)
             partial:Show()
             partial:SetChecked(not o or o.partial~=false)
             rebuild()
+            previewMerge()
             primary:SetText(creating and "Create Order" or "Save")
             secondary:Hide()
             edit:Hide()
@@ -605,17 +688,31 @@ local function orderDialog(w,data,refresh,examples,request)
                 warning:SetText("Enter a whole quantity from 1 to 9999.")
                 return
             end
-            if not o then
+            local draft=draftFor(item,amount)
+            local target=not o and merge:GetChecked() and mergeTarget(data.orders,draft)
+            if target then
+                target.qty=target.qty+amount
+                target.additions=target.additions or {}
+                table.insert(target.additions,{at=now(),qty=amount})
+                mask:Hide()
+                refresh(target)
+                say("Added "..amount.." to #"..target.id..". Open: "..target.qty)
+                return
+            elseif not o then
                 data.serial=data.serial+1
                 local id=string.format("L%04d",data.serial)
                 o={id=id,root=id,customer=UnitName("player"),posted=now(),stage=1}
                 table.insert(data.orders,1,o)
+            elseif o.item:lower()~=item:lower() or o.kind~=kind then
+                for _,part in ipairs(data.orders) do
+                    if part~=o and part.root==o.root then
+                        warning:SetText("Split order: use Duplicate to change the item or type.")
+                        return
+                    end
+                end
             end
-            o.item,o.qty,o.kind,o.note=item,amount,kind,note:GetText()
-            o.partial=not not partial:GetChecked()
-            local match=lookup(item)
-            o.itemID=match and match.id
-            o.icon=match and match.icon or "Interface\\Icons\\INV_Misc_Note_01"
+            o.item,o.qty,o.kind,o.note=item,amount,kind,draft.note
+            o.partial,o.itemID,o.icon=draft.partial,draft.itemID,draft.icon
         else
             if not first and o.stage==1 and not confirming then
                 confirming=true
@@ -643,6 +740,78 @@ local function orderDialog(w,data,refresh,examples,request)
     end)
     mask:Hide()
     return open,mask,updateTiming
+end
+-- Group headers and totals are rebuilt from the ledger and never saved as orders.
+local function summarize(totals,o)
+    local t=totals[o.root]
+    if not t then
+        t={0,0,0,0,0,0,total=0}
+        totals[o.root]=t
+    end
+    t[o.stage]=t[o.stage]+o.qty
+    t.total=t.total+o.qty
+end
+local function workCards(col,changed)
+    local buckets,ordered={},{}
+    for _,o in ipairs(col.items) do
+        local candidates=buckets[o.root] or {}
+        buckets[o.root]=candidates
+        local parts
+        for _,candidate in ipairs(candidates) do
+            if sameWork(candidate[1],o) then parts=candidate break end
+        end
+        if not parts then
+            parts={}
+            table.insert(candidates,parts)
+            table.insert(ordered,parts)
+        end
+        table.insert(parts,o)
+    end
+    col.items={}
+    for _,parts in ipairs(ordered) do
+        local card=parts[1]
+        if #parts>1 then
+            table.sort(parts,oldestFirst)
+            card={parts=parts}
+            for key,value in pairs(parts[1]) do card[key]=value end
+            card.id,card.qty=card.root,0
+            for _,part in ipairs(parts) do
+                card.qty=card.qty+part.qty
+                if changed==part then changed=card end
+            end
+        end
+        table.insert(col.items,card)
+    end
+    return changed
+end
+local function groupRows(col,changed)
+    local byKey,ordered={},{}
+    for _,o in ipairs(col.items) do
+        local key=(o.sample and "demo:" or "local:")..itemKey(o)
+        local g=byKey[key]
+        if not g then
+            g={key=key,item=o.item,icon=o.icon,qty=0,members={},customers={},count=0,sample=o.sample}
+            byKey[key]=g
+            table.insert(ordered,g)
+        end
+        table.insert(g.members,o)
+        g.qty=g.qty+o.qty
+        if not g.customers[o.customer] then
+            g.customers[o.customer]=true
+            g.count=g.count+1
+        end
+        if o==changed then col.expanded[key]=true end
+    end
+    col.items={}
+    for _,g in ipairs(ordered) do
+        if g.count>1 then
+            g.expanded=col.expanded[g.key]
+            table.insert(col.items,g)
+        end
+        if g.count==1 or g.expanded then
+            for _,o in ipairs(g.members) do table.insert(col.items,o) end
+        end
+    end
 end
 local function createBoard()
     local data = localOrders()
@@ -702,11 +871,17 @@ local function createBoard()
     close:SetPoint("TOPRIGHT",-9,-9)
     close:SetScript("OnClick",function() w:Hide() end)
 
-    local columns, cards, visible = {}, {}, 6
+    local columns, cards, visible, totals = {}, {}, 6, {}
     local colors = {"ffd35c","71bcff","cba0ff"}
     local function highlight(root)
         for _,c in ipairs(cards) do
-            if root and c.order and c.order.root==root then c.glow:Show() else c.glow:Hide() end
+            local match=root and c.order and c.order.root==root
+            if root and c.order and c.order.members then
+                for _,part in ipairs(c.order.members) do
+                    if part.root==root then match=true break end
+                end
+            end
+            if match then c.glow:Show() else c.glow:Hide() end
         end
     end
     local dragging,refresh,hover
@@ -715,18 +890,41 @@ local function createBoard()
         local o = card.order
         if not o then return end
         GameTooltip:SetText(o.item.."  ×"..o.qty)
+        if o.members then
+            GameTooltip:AddLine("Click to "..(o.expanded and "collapse" or "expand").." this group.")
+            for i=1,math.min(8,#o.members) do
+                local member=o.members[i]
+                GameTooltip:AddDoubleLine(member.customer.."  #"..member.id,tostring(member.qty))
+            end
+            if #o.members>8 then GameTooltip:AddLine("+"..(#o.members-8).." more") end
+            GameTooltip:Show()
+            return
+        end
         GameTooltip:AddLine("#"..o.id.."  ·  "..B.columns[o.stage],1,1,1)
         GameTooltip:AddLine(o.sample and "Sample • resets on reload" or B.kinds[o.kind])
         if o.note and o.note~="" then GameTooltip:AddLine(o.note,1,.9,.65,true) end
         if o.root~=o.id then GameTooltip:AddLine(B.part.." #"..o.root) end
         GameTooltip:AddDoubleLine(B.customer,o.customer)
         if o.crafter then GameTooltip:AddDoubleLine(B.crafter,o.crafter) end
+        if o.parts then
+            GameTooltip:AddLine("Parts • oldest first")
+            for i=1,math.min(#o.parts,8) do
+                local part=o.parts[i]
+                GameTooltip:AddDoubleLine("#"..part.id.."  ×"..part.qty,duration(phaseTime(part,part.stage,stamp)))
+            end
+            if #o.parts>8 then GameTooltip:AddLine("+"..(#o.parts-8).." more") end
+        end
         GameTooltip:AddDoubleLine(o.finished and B.duration or B.elapsed,duration((o.finished or stamp)-o.posted))
         if o.kind then
             for i=1,o.stage do
                 GameTooltip:AddDoubleLine(B.columns[i],duration(phaseTime(o,i,stamp)))
             end
         end
+        local t=totals[o.root]
+        GameTooltip:AddDoubleLine("Total requested  #"..o.root,tostring(t.total))
+        for i,label in ipairs(B.columns) do GameTooltip:AddDoubleLine(label.." qty",tostring(t[i])) end
+        GameTooltip:AddDoubleLine("Received",tostring(t[5]))
+        if t[6]>0 then GameTooltip:AddDoubleLine("Cancelled",tostring(t[6])) end
         GameTooltip:Show()
     end
     local function enter(card)
@@ -749,23 +947,33 @@ local function createBoard()
         if hover and GameTooltip:IsOwned(hover) then paintTooltip(hover,stamp) end
         for _,c in ipairs(cards) do
             local o = c.order
-            if o then
+            if o and not o.members then
                 c.clock:SetText(duration((o.finished or stamp)-o.posted))
                 c.phase:SetText(duration(phaseTime(o,o.stage,stamp)))
-                c.tag:SetText(B.columns[o.stage])
+                c.tag:SetText(o.parts and (#o.parts.." parts") or B.columns[o.stage])
             end
         end
     end
     local function render(col)
         local n = #col.items
         col.offset = math.max(0,math.min(col.offset,n-visible))
-        col.header:SetText("|cff"..colors[col.index]..B.columns[col.index].."|r  ("..n..")")
+        col.header:SetText("|cff"..colors[col.index]..B.columns[col.index].."|r  ("..col.orderCount..")")
         col.range:SetText(n>visible and (col.offset+1).."–"..(col.offset+visible).." / "..n or "")
         col.empty:SetText(n==0 and B.empty or "")
         for j,c in ipairs(col.slots) do
             local o = col.items[col.offset+j]
             c.order = o
-            if o then
+            if o and o.members then
+                c.edge:SetColorTexture(.47,.56,.63,1)
+                c.icon:SetTexture(o.icon)
+                c.name:SetText((o.expanded and "[-] " or "[+] ")..(o.sample and "[Demo] " or "")..o.item)
+                c.qty:SetText("")
+                c.people:SetText(#o.members.." orders  •  "..o.count..(o.count==1 and " customer" or " customers"))
+                c.tag:SetText(o.expanded and "Collapse" or "Expand")
+                c.clock:SetText("")
+                c.phase:SetText("Total: "..o.qty)
+                c:Show()
+            elseif o then
                 if o.guild then c.edge:SetColorTexture(1,.73,.18,1)
                 else c.edge:SetColorTexture(.39,.34,.26,1) end
                 c.icon:SetTexture(o.icon)
@@ -827,7 +1035,7 @@ local function createBoard()
         fill(p,.044,.038,.032,1,1,"BORDER")
         strip(p,2,2,261,32,.15,.111,.073,"ARTWORK")
         strip(p,2,34,261,1,.54,.37,.15,"ARTWORK")
-        local col = {index=i,offset=0,items={},slots={},frame=p}
+        local col = {index=i,offset=0,items={},slots={},frame=p,expanded={}}
         col.target=fill(p,1,.78,.14,.3,1,"OVERLAY")
         col.target:Hide()
         columns[i] = col
@@ -877,13 +1085,25 @@ local function createBoard()
                 if card.moved or dragging then return end
                 if not card.order or (key~="RightButton" and key~="LeftButton") then return end
                 leave()
+                if card.order.members then
+                    local key=card.order.key
+                    col.expanded[key]=not col.expanded[key]
+                    refresh()
+                    return
+                end
                 open(card.order)
             end)
             col.slots[j],cards[#cards+1] = c,c
         end
     end
     for i=1,#B.columns do makeColumn(i) end
-    local hint = textAt(w,"GameFontHighlightSmall",290,515,width-580,"CENTER")
+    local hint = textAt(w,"GameFontHighlightSmall",423,515,width-705,"CENTER")
+    local group=CreateFrame("CheckButton",nil,w,"UICheckButtonTemplate")
+    group:SetSize(26,26)
+    group:SetPoint("TOPLEFT",289,-507)
+    group:SetChecked(data.grouped or false)
+    textAt(w,"GameFontNormal",316,514,105):SetText("Group by Item")
+    group:SetScript("OnClick",function(self) data.grouped=self:GetChecked() refresh() end)
     local mine=CreateFrame("CheckButton",nil,w,"UICheckButtonTemplate")
     mine:SetSize(26,26)
     mine:SetPoint("TOPLEFT",166,-507)
@@ -892,26 +1112,32 @@ local function createBoard()
     mine:SetScript("OnClick",function(self) data.mine=self:GetChecked() refresh() end)
     local toggle
     refresh=function(changed)
-        for _,col in ipairs(columns) do col.items,col.offset = {},0 end
-        for _,o in ipairs(data.orders) do
+        totals={}
+        for _,col in ipairs(columns) do col.items={} end
+        local function include(o)
+            summarize(totals,o)
             local col=columns[o.stage]
             if col and (not data.mine or o.customer==UnitName("player") or o.crafter==UnitName("player")) then
                 table.insert(col.items,o)
-                if changed==o then col.offset=math.max(0,#col.items-visible) end
             end
         end
+        for _,o in ipairs(data.orders) do include(o) end
         if not prefs.hidden and not data.mine then
-            for _,o in ipairs(rows) do
-                local col=columns[o.stage]
-                if col then
-                    table.insert(col.items,o)
-                    if changed==o then col.offset=math.max(0,#col.items-visible) end
+            for _,o in ipairs(rows) do include(o) end
+        end
+        for _,col in ipairs(columns) do
+            if col.index==2 or col.index==3 then changed=workCards(col,changed) end
+            col.orderCount=#col.items
+            if data.grouped then groupRows(col,changed) end
+            if changed then
+                for i,o in ipairs(col.items) do
+                    if o==changed then col.offset=math.max(0,i-visible) break end
                 end
             end
+            render(col)
         end
-        for _,col in ipairs(columns) do render(col) end
         toggle:SetText(prefs.hidden and B.display or B.hide)
-        hint:SetText((prefs.hidden or data.mine) and "White = total time. Gold = stage time." or "[Demo] cards reset on reload.")
+        hint:SetText((prefs.hidden or data.mine) and "Total / Stage time" or "[Demo] resets on reload")
     end
     request,quantityMask=quantityDialog(w,data,rows,refresh)
     open,mask,updateTiming=orderDialog(w,data,refresh,rows,request)

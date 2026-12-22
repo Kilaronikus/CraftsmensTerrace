@@ -168,6 +168,8 @@ function CreateFrame(kind,key,parent)
 end
 for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetWidth SetHeight SetJustifyV SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
 function api:HookScript(key,fn) local prior=self[key]; self[key]=function(...) if prior then prior(...) end; fn(...) end end
+function api:SetBlendMode(mode) self.blend=mode end
+function api:SetVertexColor(r,g,b,a) self.tint={r,g,b,a} end
 function api:SetChecked(v) self.checked=v end
 function api:GetChecked() return self.checked end
 function api:GetThumbTexture() return self end
@@ -617,7 +619,6 @@ C_GuildInfo={IsGuildOfficer=function() return officer end,IsGuildLeader=function
 C_Texture={GetAtlasInfo=function() return {} end}
 """+ui.replace("cmd('')", """
 function api:SetAtlas(atlas) self.atlas=atlas end
-function api:SetVertexColor(r,g,b) self.tint={r,g,b} end
 function api:SetColorTexture(r,g,b) self.color={r,g,b} end
 cmd('')
 """)+"""
@@ -647,12 +648,17 @@ end
 create(12,true); create(3,false); create(6,true)
 assert(#data.orders==2 and slots[1].order.guild and slots[1].order.qty==18 and slots[2].order.qty==3)
 assert(slots[1].flag.visible and not slots[2].flag.visible and slots[1].edge.color[2]==.73)
+local halo=slots[1].flagHalo
+assert(halo.visible and not slots[2].flagHalo.visible and halo.level<slots[1].flag.level)
+assert(halo.blend=="ADD" and halo.tint[1]>halo.tint[2] and halo.tint[2]>halo.tint[3])
 assert(slots[1].flag.atlas=="UI-HUD-MicroMenu-GuildCommunities-Up" and slots[1].flag.tint[3]==1)
 local function act(i,key) slots[i]:OnMouseUp("LeftButton"); buttons[key]:OnClick() end
 act(1,"Take Order"); act(1,"Take Order")
+assert(not halo.visible and slots[7].flagHalo.visible and not slots[8].flagHalo.visible)
 assert(slots[7].flag.visible and not slots[8].flag.visible)
 act(7,"Mark as Ready"); act(7,"Mark as Ready")
 assert(slots[13].flag.visible and not slots[14].flag.visible)
+assert(slots[13].flagHalo.visible and not slots[14].flagHalo.visible)
 act(13,"Duplicate"); assert(not check.checked); buttons.Close:OnClick()
 officer=false; leader=true; start(1); assert(check.visible); buttons.Close:OnClick()
 inGuild=false; start(1); assert(not check.visible); buttons.Close:OnClick()

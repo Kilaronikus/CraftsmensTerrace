@@ -1123,8 +1123,15 @@ end
 local function guildFlag(card)
     local flag=card:CreateTexture(nil,"OVERLAY")
     flag:SetDrawLayer("OVERLAY",3)
-    flag:SetSize(16,20)
-    flag:SetPoint("TOPLEFT",5,-5)
+    flag:SetSize(22,27)
+    flag:SetPoint("TOPLEFT",4,-4)
+    local halo=card:CreateTexture(nil,"OVERLAY")
+    halo:SetDrawLayer("OVERLAY",2)
+    halo:SetPoint("CENTER",flag,"CENTER")
+    halo:SetSize(40,46)
+    halo:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+    halo:SetBlendMode("ADD")
+    halo:SetVertexColor(1,.69,.16,.78)
     local atlas="UI-HUD-MicroMenu-GuildCommunities-Up"
     if flag.SetAtlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
         flag:SetAtlas(atlas)
@@ -1137,8 +1144,8 @@ local function guildFlag(card)
             flag:SetTexture("Interface\\Icons\\INV_BannerPVP_02")
         end
     end
-    if flag.SetVertexColor then flag:SetVertexColor(.85,.48,1) end
-    return flag
+    flag:SetVertexColor(.94,.61,1)
+    return flag,halo
 end
 local function createBoard()
     local data = localOrders()
@@ -1297,9 +1304,11 @@ local function createBoard()
             c.order = o
             if o and o.guild then
                 c.flag:Show()
+                c.flagHalo:Show()
                 c.edge:SetColorTexture(1,.73,.18,1)
             else
                 c.flag:Hide()
+                c.flagHalo:Hide()
                 if o and o.members then c.edge:SetColorTexture(.47,.56,.63,1)
                 else c.edge:SetColorTexture(.39,.34,.26,1) end
             end
@@ -1402,7 +1411,7 @@ local function createBoard()
             strip(c,52,2,201,18,.17,.13,.085,"ARTWORK")
             strip(c,52,20,201,1,.31,.23,.13,"ARTWORK")
             c.icon = inventorySlot(c,9,12,36)
-            c.flag = guildFlag(c)
+            c.flag,c.flagHalo = guildFlag(c)
             c.glow = fill(c,1,.84,.37,.14,2,"ARTWORK")
             c.glow:SetDrawLayer("ARTWORK",2)
             c.glow:Hide()

@@ -168,6 +168,7 @@ function CreateFrame(kind,key,parent)
 end
 for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetWidth SetHeight SetJustifyV SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
 function api:HookScript(key,fn) local prior=self[key]; self[key]=function(...) if prior then prior(...) end; fn(...) end end
+function api:SetRotation(angle) self.angle=angle end
 function api:SetBlendMode(mode) self.blend=mode end
 function api:SetVertexColor(r,g,b,a) self.tint={r,g,b,a} end
 function api:SetChecked(v) self.checked=v end
@@ -619,7 +620,7 @@ C_GuildInfo={IsGuildOfficer=function() return officer end,IsGuildLeader=function
 C_Texture={GetAtlasInfo=function() return {} end}
 """+ui.replace("cmd('')", """
 function api:SetAtlas(atlas) self.atlas=atlas end
-function api:SetColorTexture(r,g,b) self.color={r,g,b} end
+function api:SetColorTexture(r,g,b,a) self.color={r,g,b,a} end
 cmd('')
 """)+"""
 local data=CraftsmensTerraceDB.localBoards.me
@@ -647,18 +648,28 @@ local function create(n,guild)
 end
 create(12,true); create(3,false); create(6,true)
 assert(#data.orders==2 and slots[1].order.guild and slots[1].order.qty==18 and slots[2].order.qty==3)
-assert(slots[1].flag.visible and not slots[2].flag.visible and slots[1].edge.color[2]==.73)
-local halo=slots[1].flagHalo
-assert(halo.visible and not slots[2].flagHalo.visible and halo.level<slots[1].flag.level)
-assert(halo.blend=="ADD" and halo.tint[1]>halo.tint[2] and halo.tint[2]>halo.tint[3])
-assert(slots[1].flag.atlas=="UI-HUD-MicroMenu-GuildCommunities-Up" and slots[1].flag.tint[3]==1)
+local function flagged(i) return slots[i].flag and slots[i].flag.visible end
+assert(flagged(1) and not flagged(2) and slots[1].edge.color[2]==.73)
+local art,glows,up,down=0,0,false,false
+for _,t in ipairs(elements) do
+    if t.parent==slots[1].flag then
+        if t.layer=="BACKGROUND" then
+            assert(t.blend=="ADD" and t.color[1]>t.color[2] and t.color[4]<.25)
+            glows=glows+1
+            up=up or (t.angle>0 and t.angle<1)
+            down=down or t.angle<0
+        else
+            assert(t.texture:find("UI-MicroButton-GuildCommunities-Up",1,true) and not t.tint)
+            art=art+1
+        end
+    end
+end
+assert(art>1 and glows>0 and up and down)
 local function act(i,key) slots[i]:OnMouseUp("LeftButton"); buttons[key]:OnClick() end
 act(1,"Take Order"); act(1,"Take Order")
-assert(not halo.visible and slots[7].flagHalo.visible and not slots[8].flagHalo.visible)
-assert(slots[7].flag.visible and not slots[8].flag.visible)
+assert(not flagged(1) and flagged(7) and not flagged(8))
 act(7,"Mark as Ready"); act(7,"Mark as Ready")
-assert(slots[13].flag.visible and not slots[14].flag.visible)
-assert(slots[13].flagHalo.visible and not slots[14].flagHalo.visible)
+assert(not flagged(7) and flagged(13) and not flagged(14))
 act(13,"Duplicate"); assert(not check.checked); buttons.Close:OnClick()
 officer=false; leader=true; start(1); assert(check.visible); buttons.Close:OnClick()
 inGuild=false; start(1); assert(not check.visible); buttons.Close:OnClick()
@@ -689,7 +700,7 @@ latest = dict(oldest, id="L0004-P3", qty=15, accepted=99956)
 priority=work_board([latest,dict(oldest,guild=True),dict(oldest,guild=True,customer="Uther",root="L0005",id="L0005")],True)
 priority.execute("""
 assert(slots[7].order.members and slots[7].flag.visible and slots[7].order.qty==40)
-assert(slots[8].order.qty==15 and not slots[8].flag.visible)
+assert(slots[8].order.qty==15 and not slots[8].flag)
 """)
 legacy_notes=work_board([dict(latest,note="COD"),dict(oldest,note="COD")])
 legacy_notes.execute("""

@@ -1121,31 +1121,45 @@ local function groupRows(col,changed)
     end
 end
 local function guildFlag(card)
-    local flag=card:CreateTexture(nil,"OVERLAY")
-    flag:SetDrawLayer("OVERLAY",3)
+    local flag=CreateFrame("Frame",nil,card)
     flag:SetSize(22,27)
-    flag:SetPoint("TOPLEFT",4,-4)
-    local halo=card:CreateTexture(nil,"OVERLAY")
-    halo:SetDrawLayer("OVERLAY",2)
-    halo:SetPoint("CENTER",flag,"CENTER")
-    halo:SetSize(40,46)
-    halo:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-    halo:SetBlendMode("ADD")
-    halo:SetVertexColor(1,.69,.16,.78)
-    local atlas="UI-HUD-MicroMenu-GuildCommunities-Up"
-    if flag.SetAtlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
-        flag:SetAtlas(atlas)
-    else
-        local normal=GuildMicroButton and GuildMicroButton:GetNormalTexture()
-        if normal and normal:GetTexture() then
-            flag:SetTexture(normal:GetTexture())
-            flag:SetTexCoord(normal:GetTexCoord())
-        else
-            flag:SetTexture("Interface\\Icons\\INV_BannerPVP_02")
+    flag:SetPoint("TOPLEFT",card,"TOPLEFT",5,-5)
+    flag:EnableMouse(false)
+    -- Feather the five edges independently, including the two sides of the notch.
+    local function edge(x,y,length,angle)
+        for i,alpha in ipairs({.24,.13,.065,.03}) do
+            local glow=flag:CreateTexture(nil,"BACKGROUND")
+            glow:SetPoint("CENTER",flag,"TOPLEFT",x,-y)
+            glow:SetSize(length,2*i)
+            glow:SetRotation(angle)
+            glow:SetColorTexture(1,.65,.12,alpha)
+            glow:SetBlendMode("ADD")
         end
     end
-    flag:SetVertexColor(.94,.61,1)
-    return flag,halo
+    edge(11,0,22,0)
+    edge(0,13.5,27,math.pi/2)
+    edge(22,13.5,27,math.pi/2)
+    local slope=math.atan(6/11)
+    edge(5.5,24,math.sqrt(157),slope)
+    edge(16.5,24,math.sqrt(157),-slope)
+
+    -- Classic's 32x64 microbutton includes its bezel. Crop the untinted
+    -- Guild & Communities cloth and omit the button background below the V.
+    local function cloth(x,y,width,height)
+        local t=flag:CreateTexture(nil,"ARTWORK")
+        t:SetPoint("TOPLEFT",flag,"TOPLEFT",x,-y)
+        t:SetSize(width,height)
+        t:SetTexture("Interface\\Buttons\\UI-MicroButton-GuildCommunities-Up")
+        t:SetTexCoord((8+x*16/22)/32,(8+(x+width)*16/22)/32,
+            (31+y*25/27)/64,(31+(y+height)*25/27)/64)
+    end
+    cloth(0,0,22,21)
+    for i=0,5 do
+        local width=11*(5.5-i)/6
+        cloth(0,21+i,width,1)
+        cloth(22-width,21+i,width,1)
+    end
+    return flag
 end
 local function createBoard()
     local data = localOrders()
@@ -1303,12 +1317,11 @@ local function createBoard()
             local o = col.items[col.offset+j]
             c.order = o
             if o and o.guild then
+                if not c.flag then c.flag=guildFlag(c) end
                 c.flag:Show()
-                c.flagHalo:Show()
                 c.edge:SetColorTexture(1,.73,.18,1)
             else
-                c.flag:Hide()
-                c.flagHalo:Hide()
+                if c.flag then c.flag:Hide() end
                 if o and o.members then c.edge:SetColorTexture(.47,.56,.63,1)
                 else c.edge:SetColorTexture(.39,.34,.26,1) end
             end
@@ -1411,7 +1424,6 @@ local function createBoard()
             strip(c,52,2,201,18,.17,.13,.085,"ARTWORK")
             strip(c,52,20,201,1,.31,.23,.13,"ARTWORK")
             c.icon = inventorySlot(c,9,12,36)
-            c.flag,c.flagHalo = guildFlag(c)
             c.glow = fill(c,1,.84,.37,.14,2,"ARTWORK")
             c.glow:SetDrawLayer("ARTWORK",2)
             c.glow:Hide()

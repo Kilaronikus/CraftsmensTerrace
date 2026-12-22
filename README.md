@@ -1,8 +1,8 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.2.2d** supports local orders with partial fulfillment. Guild
-messages currently carry connectivity probes only.
+Version **0.3.0a** supports local orders with partial fulfillment and guild
+client discovery. Orders and comments stay local.
 
 ## Install
 
@@ -29,6 +29,19 @@ group to reveal its actionable cards.
 Use **Show Samples** for temporary practice orders. Local orders persist per
 character in `CraftsmensTerraceDB`. Run `/cterrace debug` to inspect the client
 build, saved data and guild connectivity.
+
+## Guild discovery
+
+Four seconds after login or joining a guild, the addon sends one probe on
+CTerrace01. There is no periodic broadcast. Run `/cterrace ping` to repeat.
+After ten seconds, `/cterrace users` lists versions from the last probe and
+separately marks incoming requests seen in the past minute. This is a snapshot,
+not a live roster. Both players should install 0.3.0a for the test.
+
+The request and response carry a mode, six-digit request ID, protocol number
+and addon version. Legacy unversioned requests still get a legacy response.
+Only matching versioned replies count as peers. A successful send or a self
+echo alone does not confirm delivery to another player.
 
 ## Tests
 

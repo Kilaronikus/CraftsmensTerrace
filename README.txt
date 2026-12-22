@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.2.2d | Forever 16001
+Craftsmen's Terrace 0.3.0a | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the local board. Esc closes it.
 Drag the title, scroll each column with the wheel, hover to see related parts.
@@ -43,10 +43,14 @@ the registration result (true, Success or DuplicatePrefix).
 /cterrace test replaces the local sample. Note its ID and current Loads.
 Use /reload and reopen /cterrace debug. Expect the same ID, Persistence = restored,
 SavedVariables = loaded and Loads increased by one. No guild is required.
-/cterrace ping checks guild peers. Wait 10 seconds, then /cterrace users.
+One automatic guild check runs four seconds after login or joining a guild.
+/cterrace ping repeats the check. Wait 10 seconds, then /cterrace users.
+Replies show versions from the last check. Incoming requests from the past
+minute appear separately. Self echoes do not count as other clients.
 /cterrace sync only tests the request/response path. No orders are sent.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.3.0a - guild discovery, version exchange and board status.
 Changelog 0.2.2d - combined work cards and oldest-first partial actions.
 Changelog 0.2.2c - Open order merging, item groups and per-order totals.
 Changelog 0.2.2a - partial fulfillment, linked parts and quantity selection.

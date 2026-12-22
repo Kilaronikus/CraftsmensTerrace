@@ -1,9 +1,11 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.2.2d"
+local prefix, version = "CTerrace01", "0.3.0a"
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
 local db, registered, token, started, panel, box
 local sent, received, replies = 0, 0, 0
+local echoes, failed, guild, generation = 0, false, nil, 0
+local wire = ":1:"..version
 local last = "idle"
 local registration, verification, storage, persistence
 local prefixResults = Enum and Enum.RegisterAddonMessagePrefixResult
@@ -46,6 +48,26 @@ local function send(msg)
     last = "Send result = "..describe(ok, result, sendResults)
     return ok and (result == true or result == (sendResults and sendResults.Success or 0))
 end
+local function incoming(list)
+    local count,t = 0,GetTime()
+    for name,entry in pairs(recent) do
+        if t-entry.time>=60 then recent[name]=nil
+        elseif entry.version and not peers[name] then
+            count=count+1
+            if list then say(name.."  v"..entry.version.." (incoming request)") end
+        end
+    end
+    return count
+end
+local function networkStatus()
+    if not registered then return "Prefix error" end
+    if not IsInGuild() then return "No guild" end
+    if failed then return "Send failed" end
+    if token then return "Checking..." end
+    if replies>0 then return "Replies: "..replies end
+    if incoming()>0 then return "Incoming only" end
+    return started and "No replies" or "Idle"
+end
 local function report()
     local v,b,d,i = GetBuildInfo()
     local rows = {L.title.." "..version, v.." / "..b.." / "..d.." / TOC "..i,
@@ -56,6 +78,7 @@ local function report()
         "SendAddonMessage = "..type(C_ChatInfo and C_ChatInfo.SendAddonMessage),
         "C_TradeSkillUI = "..type(C_TradeSkillUI).."   C_GuildInfo = "..type(C_GuildInfo),
         "Send attempts = "..sent.."   Received = "..received.."   Peers = "..replies,
+        "Guild probe = "..networkStatus().."   Self echoes = "..echoes.."   Protocol = 1",
         "SavedVariables = "..storage.."   Loads = "..db.loads,
         "Local test = "..tostring(db.test or "none").."   Persistence = "..persistence, last}
     db.report = table.concat(rows,"\n")
@@ -94,23 +117,78 @@ local function show()
     box:SetFocus()
     box:HighlightText()
 end
-local function probe(mode)
-    if started and GetTime()-started < 10 then say("Wait 10 seconds between probes.") return end
+local function resetNetwork()
+    generation = generation+1
+    sent,received,replies,echoes,last = 0,0,0,0,"idle"
+    peers,recent,started,token,failed = {},{},nil,nil,false
+end
+local function probe(mode,quiet)
+    if not registered or not IsInGuild() then
+        if not quiet then say(networkStatus()) end
+        return
+    end
+    if started and GetTime()-started < 10 then
+        if not quiet then say("Wait 10 seconds between probes.") end
+        return
+    end
+    generation = generation+1
+    local round = generation
     peers, replies, started = {}, 0, GetTime()
     token = mode..math.random(100000,999999)
-    if send("Q"..token) then
-        say("Checking guild peers for 10 seconds...")
-        local id = token
+    failed = not send("Q"..token..wire)
+    if not failed then
+        if not quiet then say("Checking guild peers for 10 seconds...") end
         C_Timer.After(10,function()
-            if token == id then token = nil say("Other clients responding: "..replies) end
+            if generation ~= round then return end
+            token = nil
+            if not quiet then say("Other clients responding: "..replies) end
         end)
-    else token = nil say(last) end
+    else
+        token = nil
+        if not quiet then say(last) end
+    end
+end
+local function guildChanged()
+    local current = IsInGuild() and (GetGuildInfo and GetGuildInfo("player") or true) or false
+    if current == guild then return end
+    if guild == true and current then guild=current return end
+    guild = current
+    resetNetwork()
+    local round = generation
+    if guild and registered then
+        C_Timer.After(4,function()
+            if round == generation then probe("P",true) end
+        end)
+    end
+end
+local function onMessage(msg,sender)
+    if type(msg)~="string" or #msg>32 or type(sender)~="string" or sender=="" or not IsInGuild() then return end
+    local kind,id,suffix = msg:match("^([QR])([PS]%d%d%d%d%d%d)(.*)$")
+    if not kind then return end
+    local remote = suffix:match("^:1:(%d+%.%d+%.%d+%a?)$")
+    if not remote and (suffix~="" or kind~="Q") then return end
+    local player = UnitName and UnitName("player")
+    local realm = GetNormalizedRealmName and GetNormalizedRealmName()
+    if player and (sender==player or sender==player.."-"..(realm or "")) then
+        echoes=echoes+1
+        return
+    end
+    if not realm and player and sender:match("^[^-]+")==player then return end
+    local t = GetTime()
+    if kind=="Q" then
+        if (not player and id==token) or (recent[sender] and t-recent[sender].time<10) then return end
+        recent[sender]={time=t,version=remote}
+        send("R"..id..(remote and wire or ""))
+    elseif id==token and t-started<10 and not peers[sender] then
+        peers[sender], replies = remote, replies+1
+    else return end
+    received=received+1
 end
 -- The preview stays in the existing TOC entry so a running client can /reload.
 local board
 local B = {
     columns = {"Open", "In Progress", "Ready"},
-    preview = "Order Board  |  Local only",
+    preview = "Local orders  |  Guild: ",
     hint = "Click a card for details and actions. Orders stay on this character.",
     new = "+ New Order", kinds = {"Craft","Supply","Service"},
     actions = {"Take Order","Mark as Ready","Confirm Receipt"},
@@ -865,7 +943,7 @@ local function createBoard()
     ring:SetSize(72,72)
     ring:SetPoint("TOPLEFT",portrait,"TOPLEFT",-6,6)
     textAt(title,"GameFontNormalLarge",60,10,320):SetText(L.title)
-    textAt(title,"GameFontHighlight",width/2-120,12,240,"CENTER"):SetText(B.preview)
+    local network = textAt(title,"GameFontHighlight",width/2-145,12,290,"CENTER")
     textAt(title,"GameFontNormalSmall",width-180,13,111,"RIGHT"):SetText(version)
     local close = CreateFrame("Button",nil,w,"UIPanelCloseButton")
     close:SetPoint("TOPRIGHT",-9,-9)
@@ -941,6 +1019,7 @@ local function createBoard()
     end
     local lastTick
     local function tick(stamp)
+        network:SetText(B.preview..networkStatus())
         stamp=stamp or now()
         lastTick=stamp
         if mask and mask:IsShown() then updateTiming(stamp) end
@@ -1169,14 +1248,15 @@ local function command(cmd)
     if cmd == "ping" then probe("P")
     elseif cmd == "sync" then probe("S")
     elseif cmd == "users" then
-        say("Responding clients: "..replies)
-        for name in pairs(peers) do say(name) end
+        say("Last probe: "..networkStatus())
+        for name,v in pairs(peers) do say(name.."  v"..v) end
+        incoming(true)
     elseif cmd == "test" then
         db.test = "OPEN x1 #"..time().."-"..db.loads
         persistence = "pending"
         say(db.test.." created locally. Use /reload, then /cterrace to verify.")
     elseif cmd == "clearlogs" then
-        sent,received,replies,peers,last = 0,0,0,{},"idle"
+        resetNetwork()
         db.report = nil
     elseif cmd == "debug" then
         if board then board:Hide() end
@@ -1205,17 +1285,12 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         SLASH_CRAFTSMENSTERRACE2 = "/craftsmen"
         SlashCmdList.CRAFTSMENSTERRACE = command
         registerPrefix()
+        frame:RegisterEvent("PLAYER_LOGIN")
+        frame:RegisterEvent("PLAYER_GUILD_UPDATE")
         frame:RegisterEvent("PLAYER_LOGOUT")
+    elseif event=="PLAYER_LOGIN" or event=="PLAYER_GUILD_UPDATE" then guildChanged()
     elseif event == "PLAYER_LOGOUT" then report()
-    elseif first == prefix and channel == "GUILD" and sender and type(msg)=="string" then
-        local kind,id = msg:match("^([QR])([PS]%d%d%d%d%d%d)$")
-        if not kind or id == token and kind == "Q" then return end
-        received = received+1
-        if kind == "Q" and GetTime()-(recent[sender] or -20)>=10 then
-            recent[sender] = GetTime()
-            send("R"..id)
-        elseif kind == "R" and id == token and not peers[sender] then
-            peers[sender], replies = true, replies+1
-        end
+    elseif event=="CHAT_MSG_ADDON" and first==prefix and channel=="GUILD" then
+        onMessage(msg,sender)
     end
 end)

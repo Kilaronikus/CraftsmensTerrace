@@ -51,6 +51,84 @@ sendCode=10; fire(nil,'CHAT_MSG_ADDON','CTerrace01','QS123456','GUILD','A')
 cmd('debug'); assert(report:find('NotInGuild'))
 cmd('clearlogs'); cmd('debug'); assert(report:find('restored'))
 """)
+# Route actual addon messages between independent Lua states.
+def client(name):
+    vm=run('return 7','return true',True)
+    g=vm.globals()
+    g.player=name
+    vm.execute("""
+    clock=100; guild='A'; out={}; lines={}
+    function UnitName() return player end
+    function GetNormalizedRealmName() return 'Forever' end
+    function GetTime() return clock end
+    function IsInGuild() return guild~=nil end
+    function GetGuildInfo() return guild end
+    function print(s) table.insert(lines,s) end
+    C_ChatInfo.SendAddonMessage=function(p,m,c)
+        assert(p=='CTerrace01' and c=='GUILD')
+        table.insert(out,m)
+        return sendCode
+    end
+    assert(events.PLAYER_LOGIN and events.PLAYER_GUILD_UPDATE)
+    fire(nil,'PLAYER_LOGIN')
+    clock=104; timer()
+    """)
+    return g
+
+def deliver(target,msg,sender,channel='GUILD',prefix='CTerrace01'):
+    target.fire(None,'CHAT_MSG_ADDON',prefix,msg,channel,sender+'-Forever')
+
+def status(g,*fields):
+    g.cmd('debug')
+    assert all(field in g.report for field in fields),g.report
+
+a,b=client('Alice'),client('Bob')
+q=a.out[1]
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.0a'
+deliver(a,q,'Alice')
+deliver(b,q,'Alice','PARTY')
+deliver(b,q,'Alice',prefix='Other')
+deliver(b,q+'|bad','Alice')
+deliver(b,q.replace(':1:',':2:'),'Alice')
+assert len(b.out)==1
+deliver(b,q,'Alice')
+deliver(b,q,'Alice')
+assert len(b.out)==2 and b.out[2]=='R'+q[1:]
+b.cmd('users')
+assert 'Alice-Forever  v0.3.0a (incoming request)' in b.lines[len(b.lines)]
+deliver(a,'RS'+q[2:],'Bob')
+deliver(a,b.out[2],'Alice')
+status(a,'Peers = 0','Self echoes = 2')
+for _ in range(2):
+    deliver(a,b.out[2],'Bob')
+a.clock=b.clock=114
+deliver(a,b.out[2],'Late')
+a.timer(); b.timer()
+status(a,'Peers = 1','Received = 1','Replies: 1')
+status(b,'Peers = 0','Incoming only')
+a.cmd('users')
+assert 'Bob-Forever  v0.3.0a' in a.lines[len(a.lines)]
+b.clock=165
+status(b,'No replies')
+b.cmd('sync'); b.cmd('ping')
+assert len(b.out)==3 and b.out[3].startswith('QS')
+deliver(a,b.out[3],'Bob')
+deliver(b,a.out[2],'Alice')
+b.timer()
+status(b,'Peers = 1')
+b.guild=None
+b.fire(None,'PLAYER_GUILD_UPDATE','player')
+b.cmd('ping')
+status(b,'No guild','Peers = 0','Send attempts = 0')
+b.guild='B'
+b.fire(None,'PLAYER_GUILD_UPDATE','player')
+b.sendCode=10
+b.timer()
+status(b,'Send failed','NotInGuild')
+a.cmd('clearlogs')
+status(a,'Peers = 0','Self echoes = 0','Guild probe = Idle')
+print('Two Lua clients: discovery, versions, echo, duplicates, timeout, sync, guild change and send failure passed')
+
 ui="""
 UISpecialFrames={}; stamp=100000; function GetServerTime() return stamp end
 function UnitGUID() return "me" end

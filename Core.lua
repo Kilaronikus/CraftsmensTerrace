@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.1"
+local prefix, version = "CTerrace01", "0.3.2"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -15,11 +15,7 @@ local defaultPrefix = { Success = 0, DuplicatePrefix = 1, InvalidPrefix = 2, Max
 local L = { title = "Craftsmen's Terrace", copy = "Ctrl+C to copy  |  Esc to close",
   hint = "/cterrace ping   /cterrace users   /cterrace test   /cterrace sync" }
 local function say(s) print("|cffedbc66CT|r " .. s) end
-local function setEmblem(texture)
-    local icon="Interface\\Icons\\Trade_BlackSmithing"
-    if SetPortraitToTexture then SetPortraitToTexture(texture,icon)
-    else texture:SetTexture(icon) end
-end
+local emblem="Interface\\Icons\\Trade_BlackSmithing"
 local function describe(ok, value, codes)
     if not ok then return "API error" end
     if type(value) == "number" and codes then
@@ -122,7 +118,7 @@ local function report()
         "Guild probe = "..networkStatus().."   Self echoes = "..echoes.."   Protocol = 1",
         "Guild orders = "..role,
         "Board = "..(net.data and "Guild" or "Local").."   Sent = "..net.sent.."   Applied = "..net.received,
-        "B3 = "..(net.data and ("Guild key "..net.tag.."   Events = "..countKeys(net.data.journal)) or net.reason or "Waiting for login"),
+        "B4 = "..(net.data and ("Guild key "..net.tag.."   Events = "..countKeys(net.data.journal)) or net.reason or "Waiting for login"),
         catalogReport(),
         "SavedVariables = "..storage.."   Loads = "..db.loads,
         "Local test = "..tostring(db.test or "none").."   Persistence = "..persistence, last}
@@ -297,6 +293,15 @@ local function fill(parent,r,g,b,a,inset,layer)
     t:SetPoint("BOTTOMRIGHT",-inset,inset)
     t:SetColorTexture(r,g,b,a)
     return t
+end
+local function parchment(parent,inset,alpha)
+    local paper=parent:CreateTexture(nil,"BORDER")
+    paper:SetDrawLayer("BORDER",1)
+    paper:SetPoint("TOPLEFT",inset,-inset)
+    paper:SetPoint("BOTTOMRIGHT",-inset,inset)
+    paper:SetTexture("Interface\\QuestFrame\\QuestBG")
+    paper:SetTexCoord(.06,.54,.06,.74)
+    paper:SetVertexColor(.8,.68,.5,alpha)
 end
 local function textAt(parent,font,x,y,width,align)
     local label = parent:CreateFontString(nil,"OVERLAY",font)
@@ -742,24 +747,49 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
     end,menu
 end
 
+-- Store total rewards as integer copper. The final unit carries any remainder.
+local maxReward=9999999999
+local function rewardShare(o,n)
+    if not o.parts then return math.floor((o.reward or 0)*n/o.qty) end
+    local sum=0
+    for _,part in ipairs(o.parts) do
+        local take=math.min(n,part.qty)
+        sum=sum+rewardShare(part,take)
+        n=n-take
+        if n==0 then break end
+    end
+    return sum
+end
+local function money(copper)
+    if not copper or copper==0 then return "0c" end
+    if GetCoinTextureString and copper<=2147483647 then return GetCoinTextureString(copper,13) end
+    return string.format("%dg %ds %dc",math.floor(copper/10000),math.floor(copper/100)%100,copper%100)
+end
+local function sameRate(a,b)
+    return (a.reward or 0)*b.qty==(b.reward or 0)*a.qty
+end
 -- Only the moved part changes stage. The original retains its clocks and ID.
 local function movePart(store,o,forward,amount,stamp,actor)
     local list=store.orders
     if not amount or amount<1 or amount>o.qty or amount%1~=0 or
        (o.partial==false and amount~=o.qty) or not B.columns[o.stage] then return end
+    local share=rewardShare(o,amount)
     local position,remaining
     for i,row in ipairs(list) do
         if row==o then position=i end
         if not forward and o.stage==2 and row.stage==1 and row.root==o.root
             and row.item==o.item and row.itemID==o.itemID
             and (not row.guild)==(not o.guild) and row.guildName==o.guildName
-            and row.partial==o.partial and row.qty+amount<=9999 then
+            and row.partial==o.partial and row.terms==o.terms and row.qty+amount<=9999
+            and (row.reward or 0)+share<=maxReward then
             remaining=row
         end
     end
     if not position then return end
     -- A release restores the open balance of this specific order only.
     if remaining then
+        remaining.reward=(remaining.reward or 0)+share
+        o.reward=(o.reward or 0)-share
         remaining.qty=remaining.qty+amount
         if amount==o.qty then table.remove(list,position) else o.qty=o.qty-amount end
         return remaining
@@ -772,6 +802,8 @@ local function movePart(store,o,forward,amount,stamp,actor)
         moved.id=o.root.."-P"..store.partSerial
         moved.additions=nil
         moved.qty=amount
+        moved.reward=share
+        o.reward=(o.reward or 0)-share
         o.qty=o.qty-amount
         table.insert(list,1,moved)
     end
@@ -787,7 +819,7 @@ end
 -- Work cards are disposable views. Only their constituent records enter SavedVariables.
 local function sameWork(a,b)
     return a.root==b.root and a.stage==b.stage and a.customer==b.customer
-        and a.crafter==b.crafter and itemKey(a)==itemKey(b)
+        and a.crafter==b.crafter and itemKey(a)==itemKey(b) and a.terms==b.terms
         and (a.partial~=false)==(b.partial~=false)
         and (not a.guild)==(not b.guild) and a.guildName==b.guildName and (not a.sample)==(not b.sample)
 end
@@ -823,7 +855,7 @@ local function moveQuantity(store,order,forward,amount,actor)
     return moved
 end
 
--- B3 replicates an event journal. Replay only the affected order on changes.
+-- B4 replicates an event journal. Replay only the affected order on changes.
 do
     local data,scope,me,guid
     local queue,packets,cooldown
@@ -880,7 +912,7 @@ do
         queue[#queue+1]={body=body,key=key,pos=1,id=db.loads.."0"..serial,n=math.ceil(#body/180)}
         return true
     end
-    local function snapshot(root,only,before)
+    local function snapshot(root,only,before,previousReward)
         local out={before or 0}
         for _,o in ipairs(data.orders) do
             if o.root==root and o.stage<=3 and (not only or only==o) then
@@ -903,6 +935,10 @@ do
                 end
             end
             out[#out+1]="T~"..done.."~"..cancel
+            local reward=only and only.reward or 0
+            if reward>0 or (previousReward or 0)>0 then
+                out[#out+1]="V~"..reward.."~"..(previousReward or 0)
+            end
         end
         return table.concat(out,"~")
     end
@@ -940,15 +976,19 @@ do
                 text=dec(f[i+3],480)}
             i=i+4
         end
-        local active=#rows>0
-        if active then
-            assert(f[i]=="T" and #f==i+2)
-            for k=1,2 do
-                local n=number(f[i+k],0,999999999)
-                if n>0 then rows[#rows+1]={root=root,id=root.."-T"..k,stage=k+4,qty=n,customer=sender} end
-            end
-        else assert(#f==3) end
-        return rows,comments
+        assert(#rows>0 and f[i]=="T")
+        local previousReward=0
+        -- Older journal entries omit the reward extension.
+        if f[i+3]=="V" then
+            assert(#rows==1 and rows[1].stage==1 and #f==i+5)
+            rows[1].reward=number(f[i+4],0,maxReward)
+            previousReward=number(f[i+5],0,maxReward)
+        else assert(#f==i+2) end
+        for k=1,2 do
+            local n=number(f[i+k],0,999999999)
+            if n>0 then rows[#rows+1]={root=root,id=root.."-T"..k,stage=k+4,qty=n,customer=sender} end
+        end
+        return rows,comments,previousReward
     end
     function net.can(o,forward,actor)
         if not data or o.sample then return true end
@@ -977,7 +1017,7 @@ do
         if e.kind=="CREATE" or e.kind=="EDIT" then
             assert(root:match("^([%w%-]+)%.")==author)
             e.before=number(f[9],0,9999)
-            e.rows,e.comments=decodeRows(root,actor,f,10)
+            e.rows,e.comments,e.previousReward=decodeRows(root,actor,f,10)
             assert(#e.rows>0)
             if e.kind=="EDIT" then assert(#e.rows==1 and e.rows[1].stage==1) end
         else
@@ -1012,6 +1052,9 @@ do
     local function signature(o)
         return (o.spellID and "spell:"..o.spellID or itemKey(o))..(o.guild and ":G" or ":P")
     end
+    local function offer(o)
+        return signature(o)..(o.terms and (":"..o.terms) or "")
+    end
     local function earlier(a,b)
         if a.at~=b.at then return a.at<b.at end
         if a.clock~=b.clock then return a.clock<b.clock end
@@ -1026,21 +1069,31 @@ do
         -- An edit changes the requested total by a delta. A concurrent take
         -- has already spent part of the open balance and must not recreate it.
         local delta=draft.qty-e.before
+        local payment=(draft.reward or 0)-e.previousReward
         if target then
             if signature(target)~=signature(draft) and #state.orders>1 then return false end
             local qty=target.qty+delta
-            if qty<=0 or qty>9999 then return false end
+            local reward=(target.reward or 0)+payment
+            if qty<=0 or qty>9999 or reward<0 or reward>maxReward then return false end
             for i,row in ipairs(state.orders) do
                 if row==target then
                     state.orders[i]=copy(draft)
                     state.orders[i].qty=qty
+                    state.orders[i].reward=reward
+                    -- A stale claim must not silently accept a different price.
+                    state.orders[i].terms=target.terms
+                    if (draft.reward or 0)*e.before~=e.previousReward*draft.qty then
+                        state.orders[i].terms=e.id
+                    end
                 end
             end
-        elseif delta>0 and signature(state.orders[1])==signature(draft) then
+        elseif delta>0 and payment>=0 and signature(state.orders[1])==signature(draft) then
             local extra=copy(draft)
             state.partSerial=state.partSerial+1
             extra.id=e.root.."-P"..state.partSerial
             extra.qty=delta
+            extra.reward=payment
+            if payment>0 or e.previousReward>0 then extra.terms=e.id end
             table.insert(state.orders,1,extra)
         else return false end
         return true
@@ -1050,7 +1103,7 @@ do
         for i,pick in ipairs(e.picks) do
             local selected
             for _,row in ipairs(state.orders) do
-                if row.token==pick.token and row.stage==e.stage and signature(row)==e.key then
+                if row.token==pick.token and row.stage==e.stage and offer(row)==e.key then
                     selected=row break
                 end
             end
@@ -1199,16 +1252,16 @@ do
             return earlier(y[#y],x[#x])
         end)
     end
-    function net.publish(store,o,before)
+    function net.publish(store,o,before,previousReward)
         if store~=data or not o or o.sample or o.customer~=me then return end
-        record(o.root,before and "EDIT" or "CREATE",snapshot(o.root,before and o,before))
+        record(o.root,before and "EDIT" or "CREATE",snapshot(o.root,o,before,previousReward))
     end
     function net.move(store,o,forward,n)
         if store~=data then return moveQuantity(store,o,forward,n) end
         if not net.valid(o) or not net.can(o,forward) or not n or n<1 or n>o.qty
             or n%1~=0 or (o.partial==false and n~=o.qty) then return end
         local kinds=forward and {"TAKE","READY","COMPLETE"} or {"CANCEL","RELEASE","BACK"}
-        local picks={n,enc(signature(o))}
+        local picks={n,enc(offer(o))}
         for _,part in ipairs(o.parts or {o}) do
             local take=math.min(n,part.qty)
             picks[#picks+1]=part.token
@@ -1310,7 +1363,7 @@ do
         if not data or type(sender)~="string" or #msg>250 or scope~=identity() then return end
         local name=sender:match("^([^%s%-|%c]+)")
         if not name or name==me or #name>64 then return end
-        local group,id,i,n,chunk=msg:match("^B3:(%d+):(%d+):(%d+):(%d+):(.+)$")
+        local group,id,i,n,chunk=msg:match("^B4:(%d+):(%d+):(%d+):(%d+):(.+)$")
         if group~=net.tag or #id>20 or #chunk>180 then return end
         i,n=tonumber(i),tonumber(n)
         if n>256 or i<1 or i>n then return end
@@ -1349,7 +1402,7 @@ do
         for key,p in pairs(packets) do if t>p.expires then packets[key]=nil end end
         local q=queue[1]
         if not q or t<nextSend then return end
-        local header=table.concat({"B3",net.tag,q.id,q.pos,q.n,""},":")
+        local header=table.concat({"B4",net.tag,q.id,q.pos,q.n,""},":")
         local chunk=q.body:sub(1+(q.pos-1)*180,q.pos*180)
         if send(header..chunk) then
             net.sent=net.sent+1
@@ -1370,6 +1423,7 @@ local function merchantFrame(mask,width,height)
     f:SetSize(width,height)
     f:SetPoint("CENTER")
     fill(f,.087,.062,.041,1,6)
+    parchment(f,10,.10)
     if f.SetBackdrop then
         f:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",
             edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=26,
@@ -1433,7 +1487,8 @@ local function quantityDialog(w,data,examples,refresh)
         n=math.max(1,math.min(limit,math.floor(n+.5)))
         if not typing then input:SetText(tostring(n)) end
         slider:SetValue(n)
-        message:SetText("Remaining in "..B.columns[stage]..": "..(limit-n))
+        local value=(order.reward or 0)>0 and ("   •   "..money(rewardShare(order,n))) or ""
+        message:SetText("Remaining in "..B.columns[stage]..": "..(limit-n)..value)
         busy=false
     end
     input:SetScript("OnTextChanged",function(_,user) if user then sync(read(),true) end end)
@@ -1485,6 +1540,7 @@ local function mergeTarget(orders,draft)
     local key,best=itemKey(draft)
     for _,o in ipairs(orders) do
         if o.stage==1 and not o.sample and o.customer==draft.customer
+            and sameRate(o,draft) and (o.reward or 0)+(draft.reward or 0)<=maxReward
             and (not o.guild)==(not draft.guild) and o.guildName==draft.guildName
             and (itemKey(o)==key or (not o.itemID and not o.spellID and o.item:lower()==draft.item:lower()))
             and (o.partial~=false)==draft.partial and o.qty+draft.qty<=9999
@@ -1514,13 +1570,13 @@ local function orderDialog(w,data,refresh,examples,request)
     mask:EnableMouse(true)
     mask:EnableMouseWheel(true)
     fill(mask,0,0,0,.64,7)
-    local f=merchantFrame(mask,490,346)
+    local f=merchantFrame(mask,490,390)
     local heading=textAt(f,"GameFontNormalLarge",24,18,442,"CENTER")
     strip(f,20,48,450,63,.30,.22,.115,"ARTWORK"):SetDrawLayer("ARTWORK",-2)
     strip(f,21,49,448,61,.135,.098,.062,"ARTWORK"):SetDrawLayer("ARTWORK",-1)
     local icon=inventorySlot(f,31,58,42)
     local info=textAt(f,"GameFontHighlightSmall",89,86,367)
-    local warning=textAt(f,"GameFontNormal",16,267,458,"CENTER")
+    local warning=textAt(f,"GameFontNormal",16,311,458,"CENTER")
     local function field(x,y,width,limit)
         local e=CreateFrame("EditBox",nil,f,"InputBoxTemplate")
         e:SetPoint("TOPLEFT",x,-y)
@@ -1534,6 +1590,31 @@ local function orderDialog(w,data,refresh,examples,request)
     local qty=field(346,123,70,8)
     qty:SetJustifyH("CENTER")
     local note=field(28,184,431,120)
+    strip(f,22,228,446,36,.145,.101,.063,"ARTWORK")
+    local priceLabel=textAt(f,"GameFontNormal",28,239,120)
+    local priceValue=textAt(f,"GameFontHighlight",153,239,302)
+    local coins={}
+    for i,kind in ipairs({"Gold","Silver","Copper"}) do
+        local x=155+(i-1)*112
+        local input=field(x,234,i==1 and 75 or 52,i==1 and 6 or 2)
+        input:SetJustifyH("RIGHT")
+        if input.SetNumeric then input:SetNumeric(true) end
+        local coin=input:CreateTexture(nil,"OVERLAY")
+        coin:SetTexture("Interface\\MoneyFrame\\UI-"..kind.."Icon")
+        coin:SetSize(15,15)
+        coin:SetPoint("LEFT",input,"RIGHT",5,0)
+        coins[i]=input
+    end
+    local function readReward()
+        local sum=0
+        for i,input in ipairs(coins) do
+            local value=input:GetText() or ""
+            local n=value=="" and 0 or tonumber(value)
+            if not value:match("^%d*$") or not n or n>(i==1 and 999999 or 99) then return end
+            sum=sum*100+n
+        end
+        return sum
+    end
     local title=textAt(f,"GameFontNormalLarge",89,59,368)
     local caption=textAt(f,"GameFontNormal",25,165,365)
     local comment=textAt(f,"GameFontHighlight",25,184,438)
@@ -1575,6 +1656,9 @@ local function orderDialog(w,data,refresh,examples,request)
         n=math.min(limit,math.max(1,math.floor(n+.5)))
         if source~=qty then qty:SetText(tostring(n)) end
         if source~=slider then slider:SetValue(editing and batchPosition(n) or n) end
+        if not editing and current then
+            priceValue:SetText((current.reward or 0)>0 and money(rewardShare(current,n)) or "Not specified")
+        end
         busy=false
     end
     slider:SetScript("OnValueChanged",function(_,v)
@@ -1587,11 +1671,11 @@ local function orderDialog(w,data,refresh,examples,request)
     local minus=button(f,301,123,34,"-",function() setAmount((tonumber(qty:GetText()) or 1)-1) end)
     local plus=button(f,426,123,34,"+",function() setAmount((tonumber(qty:GetText()) or 0)+1) end)
     local partial=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    partial:SetPoint("TOPLEFT",21,-234)
+    partial:SetPoint("TOPLEFT",21,-278)
     partial:SetSize(25,25)
     textAt(partial,"GameFontNormal",28,6,186):SetText("Allow partial fulfillment")
     local merge=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    merge:SetPoint("TOPLEFT",249,-234)
+    merge:SetPoint("TOPLEFT",249,-278)
     merge:SetSize(25,25)
     textAt(merge,"GameFontNormal",28,6,190):SetText("Merge with existing order")
     local priority=CreateFrame("CheckButton","CraftsmensTerraceGuildOrder",f,"UICheckButtonTemplate")
@@ -1601,31 +1685,31 @@ local function orderDialog(w,data,refresh,examples,request)
     priority:Hide()
     local function draftFor(match,amount)
         local marked=priority:GetChecked() and true or nil
-        return {item=match.title,qty=amount,note=note:GetText(),customer=UnitName("player"),
+        return {item=match.title,qty=amount,reward=readReward(),note=note:GetText(),customer=UnitName("player"),
             guild=marked,guildName=marked and GetGuildInfo and GetGuildInfo("player") or nil,
             partial=not not partial:GetChecked(),itemID=match.id,spellID=match.spellID,
             icon=match and match.icon or "Interface\\Icons\\INV_Misc_Note_01"}
     end
     local function previewMerge()
         if not editing then return end
-        local item=name:GetText():match("^%s*(.-)%s*$")
+        local item=(name:GetText() or ""):match("^%s*(.-)%s*$")
         if name:GetText()=="" then hint:Show() else hint:Hide() end
         local match=lookup(item)
         icon:SetTexture(match and match.icon or "Interface\\Icons\\INV_Misc_Note_01")
         if current then warning:SetText("") return end
         local n=tonumber(qty:GetText())
         local target
-        if merge:GetChecked() and match and qty:GetText():match("^%d+$") and n and n>0 then
+        if merge:GetChecked() and match and readReward() and qty:GetText():match("^%d+$") and n and n>0 then
             target=mergeTarget(data.orders,draftFor(match,n))
         end
         warning:SetText(target and ("Open #"..displayID(target.id).."    "..target.qty.." + "..n.." = "..(target.qty+n)) or "")
     end
-    for _,field in ipairs({name,qty,note}) do field:HookScript("OnTextChanged",previewMerge) end
+    for _,input in ipairs({name,qty,note,coins[1],coins[2],coins[3]}) do input:HookScript("OnTextChanged",previewMerge) end
     merge:SetScript("OnClick",previewMerge)
     priority:SetScript("OnClick",previewMerge)
     partial:SetScript("OnClick",previewMerge)
     local timing={}
-    for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),239,153,"CENTER") end
+    for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),283,153,"CENTER") end
     local function updateTiming(stamp)
         if editing and officerAccess() then priority:Show() else priority:Hide() end
         if current and not editing then showComment(stamp) end
@@ -1662,6 +1746,15 @@ local function orderDialog(w,data,refresh,examples,request)
         heading:SetText(creating and "New Order" or (editing and "Edit Order" or
             ((o.guild and "Guild " or (o.sample and "Sample " or "")).."#"..displayID(o.id).."   "..B.columns[o.stage])))
         if creating then info:SetText((net.data and "Shared with guild  •  " or "Local  •  ")..UnitName("player")) end
+        priceLabel:SetText(editing and "Total reward" or "Reward")
+        if editing then priceValue:Hide() else priceValue:Show() end
+        local reward=o and o.reward or 0
+        for i,input in ipairs(coins) do
+            local n=math.floor(reward/100^(3-i))
+            if i>1 then n=n%100 end
+            input:SetText(n>0 and tostring(n) or "")
+            if editing then input:Show() else input:Hide() end
+        end
         name:SetText(o and o.item or "")
         note:SetText(selected and selected.text or "")
         name:SetCursorPosition(0)
@@ -1723,6 +1816,10 @@ local function orderDialog(w,data,refresh,examples,request)
             end
             local item = name:GetText():match("^%s*(.-)%s*$")
             local amount = tonumber(qty:GetText())
+            if not readReward() then
+                warning:SetText("Enter up to 999999 gold and 0–99 silver or copper.")
+                return
+            end
             if item=="" or item:find("[|%c]") or note:GetText():find("[|%c]") then
                 warning:SetText("Enter a name and use plain text only.")
                 return
@@ -1755,10 +1852,12 @@ local function orderDialog(w,data,refresh,examples,request)
             if target then
                 local stamp=now()
                 addComment(data,target.root,draft.note,amount,stamp)
+                local previousReward=target.reward or 0
+                target.reward=previousReward+draft.reward
                 target.qty=target.qty+amount
                 target.additions=target.additions or {}
                 table.insert(target.additions,{at=stamp,qty=amount})
-                net.publish(data,target,target.qty-amount)
+                net.publish(data,target,target.qty-amount,previousReward)
                 mask:Hide()
                 refresh(target)
                 say("Added "..amount.." to #"..displayID(target.id)..". Open: "..target.qty)
@@ -1788,12 +1887,13 @@ local function orderDialog(w,data,refresh,examples,request)
             else
                 addComment(data,o.root,draft.note,amount,current and now() or o.posted)
             end
-            local before=o.qty
+            local before,previousReward=o.qty,o.reward
+            o.reward=draft.reward
             o.item,o.qty=item,amount
             o.spellID=draft.spellID
             o.guild,o.guildName=draft.guild,draft.guildName
             o.partial,o.itemID,o.icon=draft.partial,draft.itemID,draft.icon
-            net.publish(data,o,before)
+            net.publish(data,o,before,previousReward)
         else
             if not first and o.stage==1 and not confirming then
                 confirming=true
@@ -1813,17 +1913,22 @@ local function orderDialog(w,data,refresh,examples,request)
         mask:Hide()
         refresh(o)
     end
-    primary=button(f,17,304,140,"",function() apply(true) end)
-    secondary=button(f,159,304,135,"",function() apply(false) end)
-    edit=button(f,296,304,68,"Edit",function() open(current,"edit") end)
+    primary=button(f,17,348,140,"",function() apply(true) end)
+    secondary=button(f,159,348,135,"",function() apply(false) end)
+    edit=button(f,296,348,68,"Edit",function() open(current,"edit") end)
     duplicate=button(f,369,14,100,"Duplicate",function() open(current,"copy") end)
-    button(f,366,304,107,"Close",function() mask:Hide() end)
+    button(f,366,348,107,"Close",function() mask:Hide() end)
     qty:SetScript("OnTabPressed",function() if editing then note:SetFocus() else qty:ClearFocus() end end)
-    note:SetScript("OnTabPressed",function() name:SetFocus() end)
+    note:SetScript("OnTabPressed",function() coins[1]:SetFocus() end)
+    for i,input in ipairs(coins) do
+        local nextField=coins[i+1] or name
+        input:SetScript("OnTabPressed",function() nextField:SetFocus() end)
+    end
     mask:SetScript("OnHide",function()
         name:ClearFocus()
         qty:ClearFocus()
         note:ClearFocus()
+        for _,input in ipairs(coins) do input:ClearFocus() end
     end)
     mask:Hide()
     return open,mask,updateTiming
@@ -1861,9 +1966,10 @@ local function workCards(col,changed)
             table.sort(parts,oldestFirst)
             card={parts=parts}
             for key,value in pairs(parts[1]) do card[key]=value end
-            card.id,card.qty=card.root,0
+            card.id,card.qty,card.reward=card.root,0,0
             for _,part in ipairs(parts) do
                 card.qty=card.qty+part.qty
+                card.reward=card.reward+(part.reward or 0)
                 if changed==part then changed=card end
             end
         end
@@ -1884,6 +1990,7 @@ local function groupRows(col,changed)
         end
         table.insert(g.members,o)
         g.qty=g.qty+o.qty
+        g.reward=(g.reward or 0)+(o.reward or 0)
         if not g.customers[o.customer] then
             g.customers[o.customer]=true
             g.count=g.count+1
@@ -1993,6 +2100,7 @@ local function createBoard()
     w:SetMovable(true)
     w:SetClampedToScreen(true)
     fill(w,.085,.062,.044,1,6)
+    parchment(w,12,.12)
     if w.SetBackdrop then
         w:SetBackdrop({edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=28})
         w:SetBackdropBorderColor(1,.82,.53,1)
@@ -2013,14 +2121,10 @@ local function createBoard()
         prefs.x,prefs.y = x-px/w:GetScale(),y-py/w:GetScale()
     end)
     local portrait=title:CreateTexture(nil,"ARTWORK")
-    portrait:SetSize(40,40)
-    portrait:SetPoint("TOPLEFT",7,2)
-    setEmblem(portrait)
-    local ring=title:CreateTexture(nil,"OVERLAY")
-    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-    ring:SetSize(72,72)
-    ring:SetPoint("TOPLEFT",portrait,"TOPLEFT",-6,6)
-    textAt(title,"GameFontNormalLarge",60,10,320):SetText(L.title)
+    portrait:SetSize(30,30)
+    portrait:SetPoint("TOPLEFT",9,-4)
+    portrait:SetTexture(emblem)
+    textAt(title,"GameFontNormalLarge",49,10,320):SetText(L.title)
     local network = textAt(title,"GameFontHighlight",width/2-145,12,290,"CENTER")
     textAt(title,"GameFontNormalSmall",width-180,13,111,"RIGHT"):SetText(version)
     local close = CreateFrame("Button",nil,w,"UIPanelCloseButton")
@@ -2049,6 +2153,7 @@ local function createBoard()
         if o.guild then GameTooltip:AddLine("Guild Order",.85,.55,1) end
         if o.members then
             GameTooltip:AddLine("Click to "..(o.expanded and "collapse" or "expand").." this group.")
+            if (o.reward or 0)>0 then GameTooltip:AddDoubleLine("Total reward",money(o.reward)) end
             for i=1,math.min(8,#o.members) do
                 local member=o.members[i]
                 GameTooltip:AddDoubleLine(member.customer.."  #"..displayID(member.id),tostring(member.qty))
@@ -2072,6 +2177,7 @@ local function createBoard()
         end
         if o.root~=o.id then GameTooltip:AddLine(B.part.." #"..displayID(o.root)) end
         GameTooltip:AddDoubleLine(B.customer,o.customer)
+        if (o.reward or 0)>0 then GameTooltip:AddDoubleLine("Reward",money(o.reward)) end
         if o.crafter then GameTooltip:AddDoubleLine(B.crafter,o.crafter) end
         if o.parts then
             GameTooltip:AddLine("Parts • oldest first")
@@ -2138,8 +2244,14 @@ local function createBoard()
                 if o and o.members then c.edge:SetColorTexture(.47,.56,.63,1)
                 else c.edge:SetColorTexture(.39,.34,.26,1) end
             end
-            if commentsFor(data,o) then c.scroll:Show() c.name:SetWidth(169)
-            else c.scroll:Hide() c.name:SetWidth(190) end
+            local hasNote=commentsFor(data,o)
+            if hasNote then c.scroll:Show() else c.scroll:Hide() end
+            local paid=o and (o.reward or 0)>0
+            if paid then
+                c.coin:SetPoint("TOPRIGHT",hasNote and -24 or -6,-4)
+                c.coin:Show()
+            else c.coin:Hide() end
+            c.name:SetWidth((hasNote and 169 or 190)-(paid and 17 or 0))
             if o and o.members then
                 c.icon:SetTexture(orderIcon(o))
                 c.name:SetText((o.expanded and "[-] " or "[+] ")..(o.sample and "[Demo] " or "")..o.item)
@@ -2207,6 +2319,7 @@ local function createBoard()
         p:SetSize(265,438)
         fill(p,.32,.24,.14,1)
         fill(p,.044,.038,.032,1,1,"BORDER")
+        parchment(p,2,.10)
         strip(p,2,2,261,32,.15,.111,.073,"ARTWORK")
         strip(p,2,34,261,1,.54,.37,.15,"ARTWORK")
         local col = {index=i,offset=0,items={},slots={},frame=p,expanded={}}
@@ -2245,6 +2358,9 @@ local function createBoard()
             c.scroll:SetTexture("Interface\\Icons\\INV_Scroll_03")
             c.scroll:SetPoint("TOPRIGHT",-5,-3)
             c.scroll:SetSize(16,16)
+            c.coin=c:CreateTexture(nil,"OVERLAY")
+            c.coin:SetSize(13,13)
+            c.coin:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon")
             c.qty = textAt(c,"NumberFontNormal",3,34,44,"RIGHT")
             c.people = textAt(c,"GameFontHighlightSmall",58,23,190)
             c.tag = textAt(c,"GameFontNormalSmall",58,44,87)
@@ -2405,9 +2521,20 @@ local function setupMinimap()
     b:RegisterForClicks("LeftButtonUp","RightButtonUp")
     b:RegisterForDrag("LeftButton")
     local icon=b:CreateTexture(nil,"ARTWORK")
-    icon:SetSize(24,24)
+    icon:SetSize(20,20)
     icon:SetPoint("CENTER")
-    setEmblem(icon)
+    if b.CreateMaskTexture and icon.AddMaskTexture then
+        local mask=b:CreateMaskTexture()
+        mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+        mask:SetAllPoints(icon)
+        icon:SetTexture(emblem)
+        icon:SetTexCoord(.08,.92,.08,.92)
+        icon:AddMaskTexture(mask)
+    elseif SetPortraitToTexture then SetPortraitToTexture(icon,emblem)
+    else
+        icon:SetSize(15,15)
+        icon:SetTexture(emblem)
+    end
     local border=b:CreateTexture(nil,"OVERLAY")
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     border:SetSize(54,54)
@@ -2500,7 +2627,7 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         if event=="PLAYER_LOGIN" then setupMinimap() scanBags(false) reviewCatalog() end
     elseif event == "PLAYER_LOGOUT" then report()
     elseif event=="CHAT_MSG_ADDON" and first==prefix and channel=="GUILD" then
-        if type(msg)=="string" and msg:sub(1,3)=="B3:" then net.receive(msg,sender)
+        if type(msg)=="string" and msg:sub(1,3)=="B4:" then net.receive(msg,sender)
         else onMessage(msg,sender) end
     end
 end)

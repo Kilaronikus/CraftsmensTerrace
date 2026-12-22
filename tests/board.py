@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.1','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.1','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.1'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.1 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.2 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.1' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.2' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -992,7 +992,7 @@ saved=snapshot(other.globals().CraftsmensTerraceDB)
 saved['guildBoards'][old_key]=saved['guildBoards'].pop(new_key)
 restored=guild_client("Other",saved,realm="NamedRealm",server="8888",closed=True)
 restored.execute('assert(#ledger().orders==2); guild=""; fire(nil,"PLAYER_GUILD_UPDATE"); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Waiting for guild name"))')
-restored.execute('guild="Terrace"; step(4); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B3 = Guild key") and #ledger().orders==2)')
+restored.execute('guild="Terrace"; step(4); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B4 = Guild key") and #ledger().orders==2)')
 print("Legacy board migration, delayed guild name and diagnostics passed")
 
 # A disconnected owner, two isolated crafters and a new peer with no history.
@@ -1092,7 +1092,89 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.1","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.3.2","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Same version: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
+
+# Reward input, exact copper allocation, merging, UI round trips and replication.
+owner=guild_client("Daelus")
+worker=guild_client("Sarinn")
+owner.execute("""
+function priced(n,g,s,c)
+    buttons["+ New Order"]:OnClick()
+    fields[1]:SetText("Healing Potion")
+    fields[2]:SetText(tostring(n))
+    fields[4]:SetText(g); fields[5]:SetText(s); fields[6]:SetText(c)
+    buttons["Create Order"]:OnClick()
+end
+priced(3,"1","100","0")
+assert(#ledger().orders==0)
+priced(3,"1","2","4")
+assert(slots[1].order.reward==10204 and slots[1].coin.visible)
+act(1,"Edit")
+assert(fields[4].text=="1" and fields[5].text=="2" and fields[6].text=="4")
+fields[6]:SetText("5"); buttons["Save"]:OnClick()
+assert(slots[1].order.reward==10205)
+""")
+pump([owner,worker])
+worker.execute("""
+assert(slots[1].order.reward==10205)
+act(1,"Take Order",1)
+assert(slots[7].order.reward==3401 and slots[1].order.reward==6804)
+act(1,"Take Order",1)
+assert(slots[7].order.reward==6803 and slots[1].order.reward==3402)
+act(7,"Mark as Ready",1)
+assert(slots[13].order.reward==3401 and slots[7].order.reward==3402)
+act(7,"Release Order",1)
+assert(slots[1].order.reward==6804)
+""")
+pump([owner,worker])
+owner.execute('assert(slots[1].order.reward==6804); act(13,"Confirm Receipt",1)')
+pump([owner,worker])
+worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
+worker.execute("""
+local total=0
+for _,o in ipairs(ledger().orders) do total=total+o.reward end
+assert(total==10205 and slots[1].order.reward==6804)
+""")
+owner.execute("""
+priced(1,"","34","2")
+assert(slots[1].order.qty==3 and slots[1].order.reward==10206)
+priced(1,"","34","3")
+assert(slots[1].order.reward==3403 and slots[2].order.reward==10206)
+""")
+pump([owner,worker])
+worker.execute('assert(slots[1].order.reward==3403 and slots[2].order.reward==10206)')
+print("Rewards: validation, edit, split, FIFO, release, receipt, merge, relay and reload passed")
+
+# An offline price edit invalidates a later claim made against the old price.
+a,b=guild_client("Customer"),guild_client("Worker")
+a.execute('create(5)')
+pump([a,b])
+a.execute('stamp=100100; act(1,"Edit"); fields[4]:SetText("2"); buttons["Save"]:OnClick()')
+b.execute('stamp=100101; act(1,"Take Order",5)')
+pump([a,b])
+for vm in (a,b):
+    vm.execute('assert(slots[1].order.reward==20000 and not slots[7].visible)')
+b.execute('act(1,"Take Order",5)')
+pump([a,b])
+a.execute('assert(slots[7].order.reward==20000)')
+print("Concurrent price change and renewed claim passed")
+
+masked=run('return 7','return true',True)
+masked.execute(ui+"""
+function api:CreateMaskTexture() return self:CreateTexture(nil,'MASK') end
+function api:AddMaskTexture(t) self.mask=t end
+"""+minimap_ui+"""
+local rings,maskedIcon,paper=0,false,0
+for _,e in ipairs(elements) do
+    if e.texture and e.texture:find('TrackingBorder') then
+        assert(e.parent==mini); rings=rings+1
+    end
+    if e.texture and e.texture:find('QuestBG') then paper=paper+1 end
+    if e.parent==mini and e.mask and e.mask.texture:find('PortraitAlphaMask') then maskedIcon=true end
+end
+assert(rings==1 and maskedIcon and paper>=6)
+""")
+print("Parchment layers, ring-free header and masked minimap button passed")

@@ -1,8 +1,8 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.1** shares new orders and comments automatically over GUILD.
-Both players need 0.3.1. Check for **Guild orders** in the board header.
+Version **0.3.2** shares new orders and comments automatically over GUILD.
+Both players need 0.3.2. Check for **Guild orders** in the board header.
 
 ## Install
 
@@ -75,6 +75,17 @@ a purple flag and appear first in each column. They stay separate from
 personal orders even with **Group by Item** enabled. Duplicates start personal.
 This flag sets priority. Personal orders are also visible to guildmates.
 
+## Order rewards
+
+Enter the **Total reward** for the requested quantity in gold, silver and
+copper. Leave it blank for an unspecified reward. A coin marks priced cards.
+Hover to see the total or select a quantity in details to preview its share.
+The addon records the offer only. Players exchange coins in game themselves.
+
+A partial claim rounds down to whole copper. The balance retains the remainder.
+Editing an Open card affects only its remaining units. Additions merge at
+the same price per unit. Saved 0.3.1 events still load without prices.
+
 ## Live board
 
 The addon exchanges events directly on GUILD, even with the window closed.
@@ -82,8 +93,8 @@ No server, hub or coordinator is required. A player with a cached copy can take,
 release, finish or reopen their work while the customer is offline. Only the
 customer may edit, cancel open units or confirm receipt.
 
-**Upgrade together.** Discovery still sees older clients, but the B3 board
-requires 0.3.1. Each customer imports their own active 0.3.0c orders once.
+**Upgrade together.** Discovery still sees older clients, but the B4 board
+requires 0.3.2. Each customer imports their own active 0.3.0c orders once.
 Other players receive those orders when a copy becomes available. Old local
 orders and samples stay private. The previous guild data is retained locally.
 
@@ -115,7 +126,7 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.1 for the test.
+not a live roster. Both players should install 0.3.2 for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. Legacy unversioned requests still get a legacy response.

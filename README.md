@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.2b** shares new orders and comments automatically over GUILD.
+Version **0.3.2c** shares new orders and comments automatically over GUILD.
 Compatible with 0.3.2 over B4. Check for **Guild orders** in the board header.
 
 ## Install
@@ -20,7 +20,7 @@ Restart the client for a new installation.
 3. Drag a card from **Open** to **In Progress**, choose a quantity and accept.
 4. Move finished items to **Ready**. Select **Confirm Receipt** to archive them.
 
-New Order and Edit use a progressive slider from 1 to 500. Type a quantity
+New Order and Edit use a progressive slider from 1 to 200. Type a quantity
 up to 9999 or use +/- for single-unit adjustments. Inside a card,
 the selected amount applies directly to the next action. **Cancel Order**
 always cancels the full open balance after a second click. For enchantments,
@@ -52,6 +52,11 @@ outputs, enchants and reagents in small batches. Clear profession filters
 to expose more recipes. Open the bank to include stored items. No external
 addon is required. The catalog grows as characters encounter items and is
 shared across those characters for each client language.
+
+A separate gathering icon identifies common Classic materials from Mining,
+Herbalism, Skinning and Fishing. These hints use a limited list of item IDs
+and add no entries to the catalog. If no recipe is known, the gathering
+profession also appears as the label.
 
 Search labels prioritize professions that use the item as a reagent. If no
 uses are known, the label shows a profession that produces the item.
@@ -99,7 +104,7 @@ release, finish or reopen their work while the customer is offline. Only the
 customer may edit, cancel open units or confirm receipt.
 
 **Upgrade together.** Discovery still sees older clients, but the B4 board
-supports 0.3.2 through 0.3.2b. Each customer imports their own active 0.3.0c orders once.
+supports 0.3.2 through 0.3.2c. Each customer imports their own active 0.3.0c orders once.
 Other players receive those orders when a copy becomes available. Old local
 orders and samples stay private. The previous guild data is retained locally.
 
@@ -131,7 +136,7 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.2b for the test.
+not a live roster. Both players should install 0.3.2c for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. Legacy unversioned requests still get a legacy response.

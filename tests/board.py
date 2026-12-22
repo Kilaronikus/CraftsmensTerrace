@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2b','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2c','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2b','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.2c','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2b'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.2c'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.2b (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.2c (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.2b' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.2c' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -181,12 +181,18 @@ end
 for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetHeight SetJustifyV SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
 function api:HookScript(key,fn) local prior=self[key]; self[key]=function(...) if prior then prior(...) end; fn(...) end end
 function api:SetTexCoord(...) self.uv={...} end
+function api:SetBackdrop(spec) self.backdrop=spec end
+function api:SetPoint(anchor,x,y) self.anchor,self.px,self.py=anchor,x,y end
+function api:SetSize(w,h) self.w,self.h=w,h end
 function api:SetRotation(angle) self.angle=angle end
 function api:SetBlendMode(mode) self.blend=mode end
 function api:SetVertexColor(r,g,b,a) self.tint={r,g,b,a} end
 function api:SetChecked(v) self.checked=v end
 function api:GetChecked() return self.checked end
-function api:GetThumbTexture() return self end
+function api:GetThumbTexture()
+    self.thumb=self.thumb or self:CreateTexture(nil,"ARTWORK")
+    return self.thumb
+end
 function api:SetValue(v) self.val=v; if self.OnValueChanged then self:OnValueChanged(v) end end
 function api:CreateTexture(_,layer)
  local t=CreateFrame('Texture',nil,self)
@@ -451,20 +457,23 @@ for _,q in ipairs({"0","-10","1.2","1e3","10000"}) do
  fields[2]:SetText(q); click("Create Order"); assert(#data.orders==0)
 end
 assert(not buttons.Supply and not buttons.Craft and not buttons.Service)
+assert(orderSlider.w==144 and orderSlider.h==17 and orderSlider.py<=fields[2].py-fields[2].h)
+assert(orderSlider.backdrop.bgFile:find("UI%-SliderBar%-Background") and orderSlider.backdrop.edgeFile:find("UI%-SliderBar%-Border"))
+for _,e in ipairs(elements) do assert(not (e.text or ""):find("Slider up to")) end
 local seen,last={},0
 for pos=0,1000 do
  orderSlider:SetValue(pos)
  local n=tonumber(fields[2].text)
  local step=n<=20 and 1 or n<=50 and 5 or n<=100 and 10 or n<=200 and 20 or 50
- assert(n>=last and n>=1 and n<=500 and n%step==0)
+ assert(n>=last and n>=1 and n<=200 and n%step==0)
  seen[n],last=true,n
 end
 for i=1,20 do assert(seen[i]) end
-for _,n in ipairs({25,50,60,90,100,120,180,200,250,300,350,400,450,500}) do assert(seen[n]) end
-orderSlider:SetValue(311); assert(fields[2].text=="25")
+for _,n in ipairs({25,50,60,90,100,120,140,160,180,200}) do assert(seen[n]) end
+orderSlider:SetValue(402); assert(fields[2].text=="25")
 click("+"); assert(fields[2].text=="26")
 click("-"); assert(fields[2].text=="25")
-orderSlider:SetValue(1000); click("+"); assert(fields[2].text=="501")
+orderSlider:SetValue(1000); click("+"); assert(fields[2].text=="201")
 fields[2]:SetText("9999"); fields[2]:OnTextChanged(true); click("+"); assert(fields[2].text=="9999")
 fields[2]:SetText("20"); fields[3]:SetText("Test"); click("Create Order")
 local o=slots[1].order; assert(o.item=="Healing Potion" and o.kind==nil and o.qty==20)
@@ -1097,7 +1106,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.3.2b","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.3.2c","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1265,3 +1274,33 @@ local e=CraftsmensTerraceDB.catalog.enUS.i7076
 assert(e.usedBy.Engineering and e.usedBy.Blacksmithing and e.createdBy.Alchemy)
 """)
 print("Used by priority, multiple professions, delayed item data, migration and reload passed")
+
+gather=run('return 0','return true',True,False,dict(catalog=dict(enUS={
+    'i2772':dict(id=2772,title='Iron Ore',orderable=True,usedBy={'Blacksmithing':True}),
+    'i3575':dict(id=3575,title='Iron Bar',orderable=True,createdBy={'Mining':True}),
+    'i2447':dict(id=2447,title='Peacebloom',orderable=True),
+    'i2318':dict(id=2318,title='Light Leather',orderable=True),
+    'i6291':dict(id=6291,title='Raw Brilliant Smallfish',orderable=True)})))
+gather.execute(ui+"""
+buttons["+ New Order"]:OnClick()
+local input
+for _,e in ipairs(elements) do if e.OnReceiveDrag then input=e end end
+local function verify(q,label,icon)
+    input:SetText(q); input:OnTextChanged(true)
+    for _,row in ipairs(elements) do
+        if row.visible and row.entry and row.entry.title==q then
+            assert(row.trade.text==label)
+            if icon then assert(row.gather.visible and row.gather.texture:find(icon))
+            else assert(not row.gather.visible) end
+            return
+        end
+    end
+    error(q)
+end
+verify("Iron Ore","Blacksmithing","Trade_Mining")
+verify("Iron Bar","Mining",nil)
+verify("Peacebloom","Herbalism","Trade_Herbalism")
+verify("Light Leather","Skinning","Pelt")
+verify("Raw Brilliant Smallfish","Fishing","Fishing")
+""")
+print("Gathering sources, recipe precedence, processed materials and row reuse passed")

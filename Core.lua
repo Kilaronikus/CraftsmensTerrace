@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.2b"
+local prefix, version = "CTerrace01", "0.3.2c"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -68,7 +68,7 @@ local function networkStatus()
     if token then return "Checking..." end
     if net.data and replies>0 then
         local compatible=0
-        for _,v in pairs(peers) do if v==version or v=="0.3.2a" or v=="0.3.2" then compatible=compatible+1 end end
+        for _,v in pairs(peers) do if v:match("^0%.3%.2[abc]?$") then compatible=compatible+1 end end
         if compatible<replies then return "Compatible: "..compatible.."/"..replies end
     end
     if replies>0 then return "Replies: "..replies end
@@ -610,6 +610,23 @@ local function queueRecipes()
     C_Timer.After(.4,start)
 end
 
+-- Source hints only decorate items already known to the client. Broad trade
+-- goods subclasses include finished products such as bars and cured hides.
+local gatheredBy={}
+local function gatheringSource(name,icon,ids)
+    local source={name=name,icon="Interface\\Icons\\"..icon}
+    for _,id in ipairs(ids) do gatheredBy[id]=source end
+end
+gatheringSource("Mining","Trade_Mining",{
+    2770,2771,2772,2775,2776,3858,7911,10620,11370,2835,2836,2838,7912,12365})
+gatheringSource("Skinning","INV_Misc_Pelt_Wolf_01",{
+    2934,2318,2319,4234,4304,8170,783,4232,4235,8169,8171,15417,15412,15414,15415,15416})
+gatheringSource("Herbalism","Trade_Herbalism",{
+    2447,765,2449,785,2450,2452,2453,3820,3821,3355,3369,3356,3357,3358,
+    3818,3819,4625,8831,8836,8838,8839,8845,8846,13463,13464,13465,13466,13467,13468})
+gatheringSource("Fishing","Trade_Fishing",{
+    6291,6303,6289,6361,6308,6362,6358,6359,8365,13754,13755,13756,13758,13759,13760,13888,13889,13893})
+
 local function itemSearch(f,name,qty,note,data,examples,warning)
     local menu=CreateFrame("Frame",nil,f)
     menu:SetPoint("TOPLEFT",name,"BOTTOMLEFT",-5,-1)
@@ -674,8 +691,14 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
             if e then
                 b.icon:SetTexture(e.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
                 b.label:SetText(e.title)
-                b.label:SetWidth(e.profession and 218 or 326)
-                b.trade:SetText(e.profession or "")
+                local source=gatheredBy[e.id]
+                local profession=e.profession or (source and source.name)
+                b.label:SetWidth(source and 198 or (profession and 218 or 326))
+                b.trade:SetText(profession or "")
+                if source then
+                    b.gather:SetTexture(source.icon)
+                    b.gather:Show()
+                else b.gather:Hide() end
                 if offset+i==selected then b.mark:Show() else b.mark:Hide() end
                 b:Show()
             else b:Hide() end
@@ -703,6 +726,10 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
         b.icon:SetPoint("LEFT",3,0)
         b.label=textAt(b,"GameFontHighlight",32,6,326)
         b.trade=textAt(b,"GameFontNormalSmall",252,7,106,"RIGHT")
+        b.gather=b:CreateTexture(nil,"ARTWORK")
+        b.gather:SetSize(16,16)
+        b.gather:SetPoint("TOPLEFT",233,-5)
+        b.gather:SetTexCoord(.08,.92,.08,.92)
         b.mark=fill(b,1,.72,.2,.17,0,"BORDER")
         fill(b,1,.72,.2,.27,0,"HIGHLIGHT")
         b:SetScript("OnClick",function(self) choose(self.entry) end)
@@ -1481,13 +1508,23 @@ local function merchantFrame(mask,width,height)
 end
 
 local function quantitySlider(f,x,y,width)
-    local slider=CreateFrame("Slider",nil,f)
-    slider:SetSize(width,20)
+    local slider=CreateFrame("Slider",nil,f,BackdropTemplateMixin and "BackdropTemplate" or nil)
+    slider:SetSize(width,17)
     slider:SetPoint("TOPLEFT",x,-y)
     slider:SetOrientation("HORIZONTAL")
     slider:SetValueStep(1)
     if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
-    strip(slider,0,8,width,4,.49,.34,.14)
+    if slider.SetBackdrop then
+        slider:SetBackdrop({
+            bgFile="Interface\\Buttons\\UI-SliderBar-Background",
+            edgeFile="Interface\\Buttons\\UI-SliderBar-Border",
+            tile=true,tileSize=8,edgeSize=8,insets={left=3,right=3,top=6,bottom=6}})
+    else
+        local track=slider:CreateTexture(nil,"BACKGROUND")
+        track:SetTexture("Interface\\Buttons\\UI-SliderBar-Background")
+        track:SetSize(width,5)
+        track:SetPoint("CENTER")
+    end
     slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
     slider:GetThumbTexture():SetSize(26,26)
     return slider
@@ -1596,11 +1633,11 @@ local function mergeTarget(orders,draft)
 end
 
 -- Only the order slider rounds quantities. Text and +/- retain exact values.
-local batchMax,travel=500,1000
+local batchMax,travel=200,1000
 local curve=math.log(1+(batchMax-1)/10)
 local function batchQuantity(position)
     local n=1+10*(math.exp(curve*position/travel)-1)
-    local step=n<=20 and 1 or n<=50 and 5 or n<=100 and 10 or n<=200 and 20 or 50
+    local step=n<=20 and 1 or n<=50 and 5 or n<=100 and 10 or 20
     return math.min(batchMax,math.floor(n/step+.5)*step)
 end
 local function batchPosition(n)
@@ -1633,14 +1670,14 @@ local function orderDialog(w,data,refresh,examples,request)
     local name=field(94,55,361,80)
     local qty=field(346,123,70,8)
     qty:SetJustifyH("CENTER")
-    local note=field(28,184,431,120)
-    strip(f,22,228,446,36,.145,.101,.063,"ARTWORK")
-    local priceLabel=textAt(f,"GameFontNormal",28,239,120)
-    local priceValue=textAt(f,"GameFontHighlight",153,239,302)
+    local note=field(28,194,431,120)
+    strip(f,22,238,446,36,.145,.101,.063,"ARTWORK")
+    local priceLabel=textAt(f,"GameFontNormal",28,249,120)
+    local priceValue=textAt(f,"GameFontHighlight",153,249,302)
     local coins={}
     for i,kind in ipairs({"Gold","Silver","Copper"}) do
         local x=155+(i-1)*112
-        local input=field(x,234,i==1 and 75 or 52,i==1 and 6 or 2)
+        local input=field(x,244,i==1 and 75 or 52,i==1 and 6 or 2)
         input:SetJustifyH("RIGHT")
         if input.SetNumeric then input:SetNumeric(true) end
         local coin=input:CreateTexture(nil,"OVERLAY")
@@ -1660,8 +1697,8 @@ local function orderDialog(w,data,refresh,examples,request)
         return sum
     end
     local title=textAt(f,"GameFontNormalLarge",89,59,368)
-    local caption=textAt(f,"GameFontNormal",25,165,365)
-    local comment=textAt(f,"GameFontHighlight",25,184,438)
+    local caption=textAt(f,"GameFontNormal",25,175,365)
+    local comment=textAt(f,"GameFontHighlight",25,194,438)
     comment:SetWordWrap(true)
     comment:SetHeight(44)
     comment:SetJustifyV("TOP")
@@ -1688,11 +1725,9 @@ local function orderDialog(w,data,refresh,examples,request)
         page=(page-1+delta)%#history+1
         showComment(now())
     end
-    local prev=button(f,395,158,32,"<",function() turn(-1) end)
-    local nextPage=button(f,430,158,32,">",function() turn(1) end)
-    local slider=quantitySlider(f,130,125,161)
-    local range=textAt(f,"GameFontHighlightSmall",130,147,330)
-    range:SetText("Slider up to 500  •  Type up to 9999")
+    local prev=button(f,395,168,32,"<",function() turn(-1) end)
+    local nextPage=button(f,430,168,32,">",function() turn(1) end)
+    local slider=quantitySlider(f,309,149,144)
     local limit,busy=9999,false
     local function setAmount(n,source)
         if busy then return end
@@ -1715,11 +1750,11 @@ local function orderDialog(w,data,refresh,examples,request)
     local minus=button(f,301,123,34,"-",function() setAmount((tonumber(qty:GetText()) or 1)-1) end)
     local plus=button(f,426,123,34,"+",function() setAmount((tonumber(qty:GetText()) or 0)+1) end)
     local partial=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    partial:SetPoint("TOPLEFT",21,-278)
+    partial:SetPoint("TOPLEFT",21,-282)
     partial:SetSize(25,25)
     textAt(partial,"GameFontNormal",28,6,186):SetText("Allow partial fulfillment")
     local merge=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    merge:SetPoint("TOPLEFT",249,-278)
+    merge:SetPoint("TOPLEFT",249,-282)
     merge:SetSize(25,25)
     textAt(merge,"GameFontNormal",28,6,190):SetText("Merge with existing order")
     local priority=CreateFrame("CheckButton","CraftsmensTerraceGuildOrder",f,"UICheckButtonTemplate")
@@ -1753,7 +1788,7 @@ local function orderDialog(w,data,refresh,examples,request)
     priority:SetScript("OnClick",previewMerge)
     partial:SetScript("OnClick",previewMerge)
     local timing={}
-    for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),283,153,"CENTER") end
+    for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),288,153,"CENTER") end
     local function updateTiming(stamp)
         if editing and officerAccess() then priority:Show() else priority:Hide() end
         if current and not editing then showComment(stamp) end
@@ -1810,7 +1845,6 @@ local function orderDialog(w,data,refresh,examples,request)
         setAmount(o and o.qty or 1)
         local adjustable=editing or (limit>1 and o.partial~=false)
         quantity:SetText(editing and "Quantity" or (adjustable and ("Qty / "..limit) or "Quantity"))
-        if editing then range:Show() else range:Hide() end
         for _,control in ipairs({slider,minus,plus,qty}) do
             if adjustable then control:Show() else control:Hide() end
         end

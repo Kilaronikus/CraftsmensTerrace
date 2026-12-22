@@ -97,15 +97,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0b','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0c','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0b','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.3.0c','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.0b'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.3.0c'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -116,7 +116,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]
 b.cmd('users')
-assert 'Alice-Forever  v0.3.0b (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.3.0c (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -128,7 +128,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.3.0b' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.3.0c' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -861,17 +861,18 @@ assert(slots[8].order.qty==35 and slots[9].order.qty==15)
 """)
 print("FIFO by active stage, reload, release, identity and nested grouping passed")
 # Separate clients with independent clocks, frame trees and SavedVariables.
-def guild_client(player, saved=None, closed=False):
+def guild_client(player, saved=None, closed=False, realm='Forever', server='123'):
     vm=run("return 0","return true",True,False,saved)
     g=vm.globals()
-    g.player=player
+    g.player,g.realm,g.server=player,realm,server
     before,after=ui.split("cmd('')",1)
     vm.execute(before+"""
     function UnitName() return player end
-    function UnitGUID() return "Player-123-"..player end
+    function UnitGUID() return "Player-"..server.."-"..player end
     guild="Terrace"
     function GetGuildInfo() return guild end
-    function GetNormalizedRealmName() return "Forever" end
+    function GetNormalizedRealmName() return realm end
+    function GetRealmName() return realm end
     function IsInGuild() return guild~=nil end
     clock=0; out={}
     function GetTime() return clock end
@@ -971,3 +972,26 @@ pump([customer,late,worker])
 for vm in [customer,late,worker]:
     vm.execute('assert(not slots[1].visible and slots[7].order.qty==5 and slots[7].order.crafter=="Late")')
 print("Contested last batch passed")
+
+# Forever may hide the realm, and guildmates can have different server IDs.
+daelus=guild_client("Daelus",realm="",server="7041")
+sarinn=guild_client("Sarinn",realm="",server="6942")
+daelus.execute('create(20); assert(ledger() and ledger().orders[1].id:match("^Player%-7041"))')
+pump([daelus,sarinn])
+sarinn.execute('assert(slots[1].order.qty==20); act(1,"Take Order",10)')
+pump([daelus,sarinn])
+for vm in [daelus,sarinn]:
+    vm.execute('assert(slots[1].order.qty==10 and slots[7].order.crafter=="Sarinn")')
+other=guild_client("Other",realm="NamedRealm",server="8888",closed=True)
+pump([daelus,other])
+other.execute('assert(#ledger().orders==2)')
+print("Forever empty and inconsistent realm names, different GUID servers and live orders passed")
+# An old live board must survive the change of key. Never import local orders.
+old_key="NamedRealm/Terrace/Player-8888-Other"
+new_key="Forever/Terrace/Player-8888-Other"
+saved=snapshot(other.globals().CraftsmensTerraceDB)
+saved['guildBoards'][old_key]=saved['guildBoards'].pop(new_key)
+restored=guild_client("Other",saved,realm="NamedRealm",server="8888",closed=True)
+restored.execute('assert(#ledger().orders==2); guild=""; fire(nil,"PLAYER_GUILD_UPDATE"); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Waiting for guild name"))')
+restored.execute('guild="Terrace"; step(4); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B2 = Guild key") and #ledger().orders==2)')
+print("Legacy board migration, delayed guild name and diagnostics passed")

@@ -1,8 +1,8 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.3.0b** shares new orders and comments automatically over GUILD.
-Both players need 0.3.0b. Check for **Guild orders** in the board header.
+Version **0.3.0c** shares new orders and comments automatically over GUILD.
+Both players need 0.3.0c. Check for **Guild orders** in the board header.
 
 ## Install
 
@@ -87,10 +87,10 @@ The customer must be online to authorize changes and supply missing data.
 Cached orders may be stale while the customer is offline. Clients exchange
 revision lists on login and every 60–70 seconds to recover missed changes.
 Use `/cterrace sync` to request an early check. No command is needed normally.
-The board assumes unique character names within a single realm. The officer
+The board assumes unique character names within the guild. The officer
 flag is checked by the publishing addon. Use this build with trusted guildmates.
 
-Storage is separate per realm, guild and character. Legacy local orders
+Storage is separate per guild and character GUID. Legacy local orders
 remain saved separately. Demo cards and local history are never published.
 Without guild connectivity the **Local** board is separate.
 
@@ -104,7 +104,7 @@ Four seconds after login or joining a guild, the addon sends one probe on
 CTerrace01. Discovery is separate from order recovery. Run `/cterrace ping` to repeat.
 After ten seconds, `/cterrace users` lists versions from the last probe and
 separately marks incoming requests seen in the past minute. This is a snapshot,
-not a live roster. Both players should install 0.3.0b for the test.
+not a live roster. Both players should install 0.3.0c for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
 and addon version. Legacy unversioned requests still get a legacy response.

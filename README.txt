@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.3.0b | Forever 16001
+Craftsmen's Terrace 0.3.0c | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -72,6 +72,7 @@ Order revisions synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.3.0c - share orders even when Forever hides the realm name.
 Changelog 0.3.0b - live guild orders, revision checks and automatic recovery.
 Changelog 0.3.0a - guild discovery, version exchange and board status.
 Changelog 0.2.2d - combined work cards and oldest-first partial actions.

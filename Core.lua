@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.3.0b"
+local prefix, version = "CTerrace01", "0.3.0c"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -117,6 +117,7 @@ local function report()
         "Guild probe = "..networkStatus().."   Self echoes = "..echoes.."   Protocol = 1",
         "Guild orders = "..role,
         "Board = "..(net.data and "Guild" or "Local").."   Sent = "..net.sent.."   Applied = "..net.received,
+        "B2 = "..(net.data and ("Guild key "..net.tag) or net.reason or "Waiting for login"),
         catalogReport(),
         "SavedVariables = "..storage.."   Loads = "..db.loads,
         "Local test = "..tostring(db.test or "none").."   Persistence = "..persistence, last}
@@ -823,12 +824,16 @@ do
     local queue,packets,waiting,cooldown
     local serial,nextSend,nextCheck=0,0,0
     local function identity()
-        if not (registered and IsInGuild() and GetGuildInfo and UnitGUID and UnitName) then return end
-        local name,_,_,realm=GetGuildInfo("player")
-        realm=(realm~="" and realm) or (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName())
-        if name and name~="" and realm and realm~="" and UnitGUID("player") and UnitName("player") then
-            return realm:gsub("%s","").."/"..name
+        if not registered then net.reason="Prefix unavailable" return end
+        if not IsInGuild() then net.reason="No guild" return end
+        local name=GetGuildInfo and GetGuildInfo("player")
+        if not name or name=="" then net.reason="Waiting for guild name" return end
+        if not (UnitGUID and UnitGUID("player") and UnitName and UnitName("player")) then
+            net.reason="Waiting for character" return
         end
+        -- Forever can hide the realm or put guildmates on different servers.
+        -- GUILD provides routing. Only local storage needs the character GUID.
+        return "Forever/"..name
     end
     local function enc(v)
         return (tostring(v or ""):gsub("[^A-Za-z0-9 %._%-]",function(c) return string.format("%%%02X",c:byte()) end))
@@ -922,6 +927,17 @@ do
         guid,me=UnitGUID("player"),UnitName("player")
         db.guildBoards=db.guildBoards or {}
         local key=scope.."/"..guid
+        -- Preserve a 0.3.0b board if the old realm key is still available.
+        if not db.guildBoards[key] then
+            local name,_,_,realm=GetGuildInfo("player")
+            realm=(realm~="" and realm) or (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName())
+            if name and type(realm)=="string" and realm~="" then
+                local old=realm:gsub("%s","").."/"..name.."/"..guid
+                if old~=key and db.guildBoards[old] then
+                    db.guildBoards[key],db.guildBoards[old]=db.guildBoards[old],nil
+                end
+            end
+        end
         data=db.guildBoards[key] or {orders={},comments={},serial=0,versions={}}
         db.guildBoards[key]=data
         net.data=data

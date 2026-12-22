@@ -172,7 +172,13 @@ function api:SetChecked(v) self.checked=v end
 function api:GetChecked() return self.checked end
 function api:GetThumbTexture() return self end
 function api:SetValue(v) self.val=v; if self.OnValueChanged then self:OnValueChanged(v) end end
-function api:CreateTexture() return CreateFrame('Texture') end
+function api:CreateTexture(_,layer)
+ local t=CreateFrame('Texture',nil,self)
+ t.layer=layer
+ return t
+end
+function api:SetDrawLayer(layer,level) self.layer,self.level=layer,level end
+function api:SetTexture(texture) self.texture=texture end
 function api:CreateFontString() return CreateFrame('FontString') end
 UIParent=CreateFrame('Root'); GameTooltip=CreateFrame('Tooltip')
 cmd('')
@@ -181,6 +187,41 @@ for _,f in ipairs(elements) do if f.clock then table.insert(slots,f) end end
 assert(#slots==18 and board.scale<=1 and #UISpecialFrames==1)
 """
 w.execute(ui)
+icons=run('return 7','return true',True)
+icons.execute(ui+"""
+local function details(slot,expected)
+    assert(slots[slot].icon.texture==expected)
+    slots[slot]:OnMouseUp("LeftButton")
+    local dialog=buttons.Duplicate.parent
+    local art,background
+    for _,e in ipairs(elements) do
+        if e.parent==dialog and e.layer=="ARTWORK" then
+            if e.texture==expected then art=e.level
+            else background=math.max(background or -8,e.level or 0) end
+        end
+    end
+    assert(art and background and art>background)
+end
+buttons['+ New Order']:OnClick()
+for _,e in ipairs(elements) do
+    if e.OnReceiveDrag and e.kind=='EditBox' then e:SetText("Healing Potion") end
+end
+buttons['Create Order']:OnClick()
+local row=slots[1].order
+local original=row.icon
+details(1,original)
+buttons['Take Order']:OnClick()
+details(7,original)
+row.icon=nil
+row.itemID=123
+C_Item={GetItemIconByID=function(id) assert(id==123); return 987 end}
+buttons['Mark as Ready']:OnClick()
+details(13,987)
+row.itemID=nil
+buttons['Back to Work']:OnClick()
+details(7,[[Interface\\Icons\\INV_Misc_Note_01]])
+""")
+print("Order icon layers, status changes, item ID recovery and fallback passed")
 minimap_ui="""
 Minimap=CreateFrame('Frame')
 function Minimap:GetWidth() return 160 end

@@ -282,6 +282,8 @@ local function strip(parent,x,y,width,height,r,g,b,layer)
 end
 local function inventorySlot(parent,x,y,size)
     local icon = parent:CreateTexture(nil,"ARTWORK")
+    -- Keep item art above opaque merchant panels even when WoW batches textures.
+    icon:SetDrawLayer("ARTWORK",1)
     icon:SetPoint("TOPLEFT",x,-y)
     icon:SetSize(size,size)
     icon:SetTexCoord(.06,.94,.06,.94)
@@ -290,6 +292,16 @@ local function inventorySlot(parent,x,y,size)
     rim:SetSize(size*1.64,size*1.64)
     rim:SetTexture("Interface\\Buttons\\UI-Quickslot2")
     return icon
+end
+local function orderIcon(o)
+    local icon=o.icon
+    if icon and icon~=0 and icon~="" then return icon end
+    local lookup=(C_Item and C_Item.GetItemIconByID) or GetItemIcon
+    if o.itemID and lookup then
+        local texture=lookup(o.itemID)
+        if texture and texture~=0 and texture~="" then return texture end
+    end
+    return "Interface\\Icons\\INV_Misc_Note_01"
 end
 -- Local sandbox: the same character can play both roles until guild sync arrives.
 local function localOrders()
@@ -628,7 +640,7 @@ local function quantityDialog(w,data,examples,refresh)
         order,forward,stage,limit=o,first,o.stage,o.qty
         heading:SetText(first and B.actions[stage] or B.secondary[stage])
         item:SetText(o.item)
-        icon:SetTexture(o.icon)
+        icon:SetTexture(orderIcon(o))
         details:SetText(o.customer.."   |   Available: "..limit)
         mask:Show()
         slider:SetMinMaxValues(1,limit)
@@ -661,8 +673,8 @@ local function orderDialog(w,data,refresh,examples,request)
     fill(mask,0,0,0,.64,7)
     local f=merchantFrame(mask,490,346)
     local heading=textAt(f,"GameFontNormalLarge",24,18,442,"CENTER")
-    strip(f,20,48,450,63,.30,.22,.115,"ARTWORK")
-    strip(f,21,49,448,61,.135,.098,.062,"ARTWORK")
+    strip(f,20,48,450,63,.30,.22,.115,"ARTWORK"):SetDrawLayer("ARTWORK",-2)
+    strip(f,21,49,448,61,.135,.098,.062,"ARTWORK"):SetDrawLayer("ARTWORK",-1)
     local icon=inventorySlot(f,31,58,42)
     local info=textAt(f,"GameFontHighlightSmall",89,86,367)
     local warning=textAt(f,"GameFontNormal",16,267,458,"CENTER")
@@ -807,7 +819,7 @@ local function orderDialog(w,data,refresh,examples,request)
             hint:Hide()
             name:Hide()
             note:Hide()
-            icon:SetTexture(o.icon)
+            icon:SetTexture(orderIcon(o))
             title:SetText(o.item)
             title:Show()
             comment:SetText(o.note and o.note~="" and o.note or "|cff998877No comment|r")
@@ -941,7 +953,7 @@ local function groupRows(col,changed)
         local key=(o.sample and "demo:" or "local:")..itemKey(o)
         local g=byKey[key]
         if not g then
-            g={key=key,item=o.item,icon=o.icon,qty=0,members={},customers={},count=0,sample=o.sample}
+            g={key=key,item=o.item,icon=orderIcon(o),qty=0,members={},customers={},count=0,sample=o.sample}
             byKey[key]=g
             table.insert(ordered,g)
         end
@@ -1113,7 +1125,7 @@ local function createBoard()
             c.order = o
             if o and o.members then
                 c.edge:SetColorTexture(.47,.56,.63,1)
-                c.icon:SetTexture(o.icon)
+                c.icon:SetTexture(orderIcon(o))
                 c.name:SetText((o.expanded and "[-] " or "[+] ")..(o.sample and "[Demo] " or "")..o.item)
                 c.qty:SetText("")
                 c.people:SetText(#o.members.." orders  •  "..o.count..(o.count==1 and " customer" or " customers"))
@@ -1124,7 +1136,7 @@ local function createBoard()
             elseif o then
                 if o.guild then c.edge:SetColorTexture(1,.73,.18,1)
                 else c.edge:SetColorTexture(.39,.34,.26,1) end
-                c.icon:SetTexture(o.icon)
+                c.icon:SetTexture(orderIcon(o))
                 c.name:SetText((o.sample and "|cffaaaaaa[Demo]|r " or "")..o.item)
                 c.qty:SetText(tostring(o.qty))
                 c.people:SetText(o.customer..(o.crafter and "  |cffffc444>|r  "..o.crafter or ""))

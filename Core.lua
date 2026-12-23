@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.4.1"
+local prefix, version = "CTerrace01", "0.4.1a"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -2022,7 +2022,7 @@ local function merchantFrame(mask,width,height,plaque)
         strip(f,14,12,width-28,27,.19,.126,.067,"ARTWORK")
         strip(f,14,39,width-28,1,.56,.39,.15,"ARTWORK")
     end
-    strip(f,14,height-54,width-28,1,.49,.34,.14,"ARTWORK")
+    f.divider=strip(f,14,height-54,width-28,1,.49,.34,.14,"ARTWORK")
     return f
 end
 
@@ -2058,6 +2058,9 @@ local function quantityDialog(w,data,examples,refresh)
     mask:EnableMouseWheel(true)
     fill(mask,0,0,0,.64,7)
     local f=merchantFrame(mask,366,254)
+    local supply=book.supplyPanel(mask,f)
+    mask.supply=supply
+    supply:Hide()
     local heading=textAt(f,"GameFontNormalLarge",10,15,346,"CENTER")
     local icon=inventorySlot(f,24,50,36)
     local item=textAt(f,"GameFontNormal",74,50,270)
@@ -2087,6 +2090,7 @@ local function quantityDialog(w,data,examples,refresh)
         n=math.max(1,math.min(limit,math.floor(n+.5)))
         if not typing then input:SetText(tostring(n)) end
         slider:SetValue(n)
+        supply:update({itemID=order.itemID,spellID=order.spellID},n)
         local value=(order.reward or 0)>0 and ("   •   "..money(rewardShare(order,n))) or ""
         message:SetText("Remaining in "..B.columns[stage]..": "..(limit-n)..value)
         busy=false
@@ -2117,6 +2121,7 @@ local function quantityDialog(w,data,examples,refresh)
             end
             input:ClearFocus()
             f:Hide()
+            supply:Hide()
             caution:Show()
             mask:Show()
             return
@@ -2149,6 +2154,7 @@ local function quantityDialog(w,data,examples,refresh)
     input:SetScript("OnEscapePressed",cancel)
     mask:SetScript("OnHide",function()
         order,pending=nil,nil
+        supply:Hide()
         input:ClearFocus()
         caution:Hide()
         f:Show()
@@ -2162,6 +2168,7 @@ local function quantityDialog(w,data,examples,refresh)
             return
         end
         order,forward,stage,limit=o,first,o.stage,o.qty
+        supply:reset(o,false,first and stage==1)
         mask.root=o.root
         heading:SetText(first and B.actions[stage] or B.secondary[stage])
         item:SetText(o.item)
@@ -2279,17 +2286,22 @@ function book.unpackSupply(s)
     if last>0 then return plan end
 end
 
-local function supplyPanel(mask,f,changed)
+function book.supplyPanel(mask,f,changed)
     local panel=merchantFrame(mask,320,374)
     panel:ClearAllPoints()
-    panel:SetPoint("TOPLEFT",f,"TOPRIGHT",2,0)
+    panel:SetPoint("LEFT",f,"RIGHT",2,0)
     panel:EnableMouseWheel(true)
     local title=textAt(panel,"GameFontNormal",14,20,292,"CENTER")
-    local summary=textAt(panel,"GameFontHighlightSmall",15,76,290,"CENTER")
+    local summary=textAt(panel,"GameFontHighlightSmall",15,52,290,"CENTER")
     local footer=textAt(panel,"GameFontHighlightSmall",14,330,292,"CENTER")
     local hint=textAt(panel,"GameFontNormalSmall",14,348,292,"CENTER")
     local plan,key,preferred,editable,offset,qty,revisionAt
-    local modes,slots={},{}
+    local slots={}
+    local controls,viewing
+    local function matName(row)
+        local e=catalog["i"..row.item]
+        return e and e.title or "Item #"..row.item
+    end
     local function share(row)
         if plan.mode=="Customer" then return row.total end
         if plan.mode=="Crafter" then return 0 end
@@ -2306,12 +2318,23 @@ local function supplyPanel(mask,f,changed)
     local function paint()
         if not plan then return end
         local crafts=qty and plan.low>0 and math.ceil(qty/plan.low)
-        local mixed=plan.mode=="Mixed"
-        local complete=crafts and not plan.partial and #plan.rows>0
-        title:SetText("Materials  •  "..plan.mode)
-        for name,b in pairs(modes) do
-            b:SetEnabled(editable and name~=plan.mode and (name=="Negotiable" or not not complete))
+        local complete=plan.low>0 and not plan.partial and #plan.rows>0
+        if editable then
+            controls.mode:SetText("Materials: "..plan.mode)
+            controls.mode:SetEnabled(complete)
+            if plan.mode=="Mixed" and complete then
+                local row=plan.rows[offset+1]
+                controls.label:SetText(matName(row))
+                controls.value:SetText(row.mine.."/"..row.total)
+                controls.prev:SetEnabled(offset>0)
+                controls.next:SetEnabled(offset+1<#plan.rows)
+                controls.less:SetEnabled(row.mine>0)
+                controls.more:SetEnabled(row.mine<row.total)
+                controls.mix:Show()
+            else controls.mix:Hide() end
+            return
         end
+        title:SetText("Materials  •  "..plan.mode)
         summary:SetText(not qty and "Enter a valid quantity" or not crafts and "Unknown recipe yield" or
             (crafts.." craft"..(crafts==1 and "" or "s").."  •  "..plan.low..
             (plan.high>plan.low and ("–"..plan.high.." each (minimum used)") or " per craft")))
@@ -2324,77 +2347,84 @@ local function supplyPanel(mask,f,changed)
                 local n=share(row)
                 local total=crafts and crafts*row.total
                 slot.label:SetText((total and ("×"..total.."  ") or "")..(mat and mat.title or "Item #"..row.item))
-                slot.label:SetWidth(mixed and 145 or 255)
                 local detail="Need "..(total or "?")
-                if total and n then
-                    local customer=crafts*n
-                    detail=customer==0 and "Crafter "..total or customer==total and "Customer "..total or
-                        ("Customer "..customer.."   Crafter "..(total-customer))
-                    if customer>0 and (editable or panel.owner) then
-                        local bag=query((C_Item and C_Item.GetItemCount) or GetItemCount,row.item,false)
-                        local missing=bag and math.max(0,customer-bag)
-                        detail=detail.."   Bag "..(bag or "?").."   "..(not missing and "" or missing>0 and
-                            ("|cffff8877Short "..missing.."|r") or "|cff77ee88In bags|r")
+                if total then
+                    local customer=n and crafts*n or 0
+                    local crafter=total-customer
+                    if n then detail="Customer "..customer.."   Crafter "..crafter end
+                    local required=panel.customer and customer or crafter
+                    if panel.selfCraft or not n then required=total end
+                    local bag=query((C_Item and C_Item.GetItemCount) or GetItemCount,row.item,false)
+                    local missing=bag and math.max(0,required-bag)
+                    slot.value:SetText("Bag "..(bag or "?"))
+                    if required>0 and missing then
+                        detail=detail..(missing>0 and ("   |cffff8877Short "..missing.."|r") or "   |cff77ee88In bags|r")
                     end
-                end
+                else slot.value:SetText("") end
                 slot.detail:SetText(detail)
-                if mixed then slot.value:SetText(row.mine.."/"..row.total) else slot.value:SetText("") end
-                if editable and mixed then slot.less:Show() slot.more:Show()
-                else slot.less:Hide() slot.more:Hide() end
                 slot:Show()
             else slot:Hide() end
         end
         footer:SetText(not complete and "Incomplete data • estimates only" or
-            mixed and "Customer contribution per craft" or
-            plan.mode=="Negotiable" and "Agree on materials before crafting." or
-            (plan.mode.." supplies all reagents."))
+            (plan.mode=="Negotiable" or panel.selfCraft) and "Bag check for the full batch" or
+            panel.customer and "Bag check for the customer share" or "Bag check for the crafter share")
         hint:SetText(#plan.rows>#slots and ("Scroll for more   "..(offset+1).."–"..math.min(offset+#slots,#plan.rows).."/"..#plan.rows)
-            or (editable and "Per selected quantity" or "Use Duplicate to change terms."))
+            or "Per selected quantity")
     end
-    for i,name in ipairs({"Customer","Crafter","Mixed","Negotiable"}) do
-        modes[name]=button(panel,14+(i-1)*73,44,73,name,function()
-            plan.mode=name
-            paint()
+    if changed then
+        controls=CreateFrame("Frame",nil,f)
+        controls:SetPoint("TOPLEFT",22,-292)
+        controls:SetSize(446,26)
+        controls.mix=CreateFrame("Frame",nil,controls)
+        controls.mix:SetPoint("TOPLEFT",176,0)
+        controls.mix:SetSize(270,26)
+        panel.controls=controls
+        local cycle={Negotiable="Customer",Customer="Crafter",Crafter="Mixed",Mixed="Negotiable"}
+        controls.mode=button(controls,0,0,174,"",function()
+            plan.mode=cycle[plan.mode]
+            offset=0
             changed()
         end)
-        local b=modes[name]
-        if b.SetNormalFontObject then
-            b:SetNormalFontObject("GameFontNormalSmall")
-            b:SetHighlightFontObject("GameFontHighlightSmall")
-            b:SetDisabledFontObject("GameFontDisableSmall")
+        local mix=controls.mix
+        controls.label=textAt(mix,"GameFontNormalSmall",26,6,112)
+        controls.value=textAt(mix,"GameFontHighlightSmall",187,6,57,"CENTER")
+        local function adjust(delta)
+            local row=plan.rows[offset+1]
+            row.mine=math.min(row.total,math.max(0,row.mine+delta))
+            changed()
         end
+        controls.prev=button(mix,0,0,24,"<<",function() offset=math.max(0,offset-1) paint() end)
+        controls.next=button(mix,138,0,24,">>",function() offset=math.min(#plan.rows-1,offset+1) paint() end)
+        controls.less=button(mix,163,0,24,"-",function() adjust(-1) end)
+        controls.more=button(mix,245,0,24,"+",function() adjust(1) end)
+        controls:Hide()
     end
     for i=1,5 do
         local slot=CreateFrame("Frame",nil,panel)
         slots[i]=slot
-        slot:SetPoint("TOPLEFT",14,-94-(i-1)*45)
+        slot:SetPoint("TOPLEFT",14,-74-(i-1)*49)
         slot:SetSize(292,44)
         fill(slot,.06,.04,.02,i%2==1 and .58 or .28)
         slot.icon=inventorySlot(slot,4,2,20)
-        slot.label=textAt(slot,"GameFontNormalSmall",29,7,145)
+        slot.label=textAt(slot,"GameFontNormalSmall",29,7,188)
         slot.detail=textAt(slot,"GameFontHighlightSmall",5,26,283)
-        slot.value=textAt(slot,"GameFontHighlightSmall",198,7,65,"CENTER")
-        local function adjust(delta)
-            local row=slot.row
-            row.mine=math.min(row.total,math.max(0,row.mine+delta))
-            paint()
-            changed()
-        end
-        slot.less=button(slot,174,0,25,"-",function() adjust(-1) end)
-        slot.more=button(slot,264,0,25,"+",function() adjust(1) end)
+        slot.value=textAt(slot,"GameFontHighlightSmall",218,7,69,"RIGHT")
     end
     panel:SetScript("OnMouseWheel",function(_,delta)
         offset=math.max(0,math.min(#plan.rows-#slots,offset-delta))
         paint()
     end)
     function panel:refreshBags()
-        if plan then paint() end
+        if self:IsShown() and plan then paint() end
     end
-    function panel:reset(o,creating)
+    function panel:reset(o,creating,reading)
         key,plan,offset=nil,nil,0
         preferred=o and o.recipeID
         editable=creating
-        self.owner=o and not o.sample and net.owns(o)
+        viewing=reading and o and (o.stage==1 or o.stage==2)
+        self.customer=viewing and o.stage==2 and net.owns(o)
+        self.selfCraft=viewing and net.owns(o) and (o.stage==1 or net.assigned(o))
+        if controls then controls:Hide() end
         local saved=o and book.unpackSupply(o.supply)
         if saved and (o.itemID or o.spellID) then
             plan=saved
@@ -2427,12 +2457,17 @@ local function supplyPanel(mask,f,changed)
                 if plan then table.sort(plan.rows,function(a,b) return a.item<b.item end) end
             end
         end
-        if self.expanded~=(plan~=nil) then
-            self.expanded=plan~=nil
+        local show=not not (viewing and plan)
+        if self.expanded~=show then
+            self.expanded=show
             f:ClearAllPoints()
-            f:SetPoint("CENTER",mask,"CENTER",plan and -161 or 0,0)
+            f:SetPoint("CENTER",mask,"CENTER",show and -161 or 0,0)
         end
-        if plan then panel:Show() paint() else panel:Hide() end
+        if show then panel:Show() else panel:Hide() end
+        if controls and editable then
+            if plan then controls:Show() else controls:Hide() end
+        end
+        if show or editable then paint() end
     end
     return panel
 end
@@ -2528,8 +2563,8 @@ local function orderDialog(w,data,refresh,examples,request)
     local nextPage=button(f,430,170,32,">",function() turn(1) end)
     local slider=quantitySlider(f,center-72,148,144)
     local limit,busy=9999,false
-    local previewMerge
-    local supply=supplyPanel(mask,f,function() previewMerge() end)
+    local previewMerge,arrangeActions
+    local supply=book.supplyPanel(mask,f,function() previewMerge() end)
     f.supply=supply
     local function setAmount(n,source)
         if busy then return end
@@ -2581,6 +2616,7 @@ local function orderDialog(w,data,refresh,examples,request)
         if name:GetText()=="" then hint:Show() else hint:Hide() end
         local match=lookup(item)
         supply:update(match,tonumber(qty:GetText()))
+        if arrangeActions then arrangeActions() end
         icon:SetTexture(match and match.icon or "Interface\\Icons\\INV_Misc_Note_01")
         if current then warning:SetText("") return end
         local n=tonumber(qty:GetText())
@@ -2613,7 +2649,13 @@ local function orderDialog(w,data,refresh,examples,request)
         end
     end
     local primary,secondary,edit,duplicate,close
-    local function arrangeActions()
+    arrangeActions=function()
+        local extra=editing and not current and supply.controls:IsShown() and 28 or 0
+        f:SetHeight(374+extra)
+        f.divider:ClearAllPoints()
+        f.divider:SetPoint("TOPLEFT",14,-320-extra)
+        warning:ClearAllPoints()
+        warning:SetPoint("TOPLEFT",18,-298-extra)
         local actions={primary}
         if secondary:IsShown() then actions[#actions+1]=secondary end
         if edit:IsShown() then actions[#actions+1]=edit end
@@ -2624,7 +2666,7 @@ local function orderDialog(w,data,refresh,examples,request)
         local x=math.floor((490-width)/2)
         for _,action in ipairs(actions) do
             action:ClearAllPoints()
-            action:SetPoint("TOPLEFT",x,-333)
+            action:SetPoint("TOPLEFT",x,-333-extra)
             x=x+action:GetWidth()+gap
         end
     end
@@ -2690,7 +2732,7 @@ local function orderDialog(w,data,refresh,examples,request)
             edit:Hide()
             name:SetFocus()
         else
-            supply:reset(o,false)
+            supply:reset(o,false,true)
             supply:update({itemID=o.itemID,spellID=o.spellID},o.qty)
             hint:Hide()
             name:Hide()
@@ -3471,6 +3513,7 @@ local function createBoard()
         stamp=stamp or now()
         lastTick=stamp
         if mask and mask:IsShown() then updateTiming(stamp) end
+        if quantityMask and quantityMask:IsShown() then quantityMask.supply:refreshBags() end
         if hover and GameTooltip:IsOwned(hover) then paintTooltip(hover,stamp) end
         for _,c in ipairs(cards) do
             local o = c.order

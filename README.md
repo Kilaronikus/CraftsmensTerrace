@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.4.1** shares new orders and comments automatically over GUILD.
+Version **0.4.1a** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Install
@@ -13,16 +13,16 @@ Restart WoW after first installation. For updates, replace the files and use `/r
 
 ## Materials
 
-Select an item with a scanned recipe. The right panel calculates the number
-of crafts for the selected quantity, rounding up using the minimum yield.
-Each partial batch is estimated independently. Five rows are visible at
-once. Scroll over the panel for more.
+For a scanned recipe, click **Materials** in New Order to cycle through
+Negotiable (default), Customer, Crafter and Mixed. In Mixed, use the arrows
+to select a reagent and adjust the customer's units per craft with − and +.
 
-New orders default to **Negotiable**. Choose **Customer** or **Crafter**
-for a single supplier, or **Mixed** to adjust the customer's units per
-craft with the buttons on each reagent. The crafter supplies the rest.
-Bag counts and shortages are local to the customer. No extra orders are
-created. Incomplete recipes are estimates only.
+Open an **Open** or **In Progress** card to view the materials panel. It also
+appears when choosing a quantity during a drag from Open to In Progress.
+Each batch rounds up using minimum yield. Scroll for more than five reagents.
+Shortages compare local bags with the crafter's share. Customers reviewing
+another player's work see their own share. Negotiable and self-crafted orders
+use the full batch. No extra orders are created.
 
 Fixed terms are saved per craft. Use **Duplicate** to change them. Only
 matching terms merge. Clients before 0.4.1 may show the materials as a

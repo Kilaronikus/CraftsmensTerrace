@@ -6,10 +6,10 @@ Upgrade all participants to B5 before sharing new orders. Check for **Guild orde
 
 ## Install
 
-Place `CraftsmensTerrace.toc` and `Core.lua` directly inside
-`_forever_/Interface/AddOns/CraftsmensTerrace/`. If using a GitHub source
-archive, rename the extracted folder to `CraftsmensTerrace` first.
-Restart the client for a new installation.
+Download **CraftsmensTerrace.zip** from [Releases](https://github.com/Kilaronikus/CraftsmensTerrace/releases).
+Extract directly into `_forever_/Interface/AddOns/`. The ZIP includes the
+`CraftsmensTerrace` folder. Skip GitHub's automatic source archives.
+Restart WoW after first installation. For updates, replace the files and use `/reload`.
 
 ## Try the board
 

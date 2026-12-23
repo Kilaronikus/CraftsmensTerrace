@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.5a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.5.0','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.5a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.5.0','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.4.5a'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.5.0'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
 b.cmd('users')
-assert 'Alice-Forever  v0.4.5a (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.5.0 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.4.5a' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.5.0' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -949,6 +949,98 @@ def pump(clients,ticks=32,drop=None):
                         deliver(other.globals(),msg,g.player)
             g.out=vm.table()
 
+notice_ui="""
+notices={}; sounds=0
+function print(s) notices[#notices+1]=s end
+function PlaySound(id,channel) assert(id and channel=="SFX"); sounds=sounds+1 end
+function countNotice(fragment)
+    local n=0
+    for _,s in ipairs(notices) do if s:find(fragment,1,true) then n=n+1 end end
+    return n
+end
+function chooseOption(label,on)
+    for _,c in ipairs(elements) do
+        if c.kind=="CheckButton" and c.caption and c.caption.text==label then
+            assert(c.enabled~=false,label)
+            c:SetChecked(on); c:OnClick(); return
+        end
+    end
+    error(label)
+end
+"""
+poster,artisan,third=[guild_client(s) for s in ("Poster","Artisan","Third")]
+for vm in (poster,artisan,third): vm.execute(notice_ui)
+poster.execute(minimap_ui+"""
+local tabs=board.sideTabs
+tabs.Catalog:OnClick(); tabs.Settings:OnClick()
+assert(tabs.Settings.gold.visible and not tabs.Catalog.gold.visible)
+chooseOption("Sound effect",true)
+buttons["Test Notification"]:OnClick()
+assert(sounds==1 and mini.alert.visible and countNotice("Test notification")==1)
+tabs.Orders:OnClick(); assert(not mini.alert.visible)
+create(12); cmd("")
+""")
+artisan.execute("""
+board.sideTabs.Settings:OnClick(); chooseOption("Matching Orders",true)
+board.sideTabs.Orders:OnClick()
+""")
+party=[poster,artisan,third]
+pump(party)
+artisan.execute('assert(countNotice("requested")==0); act(1,"Take Order",5)')
+pump(party)
+poster.execute("""
+assert(countNotice("Artisan took Healing Potion ×5")==1 and sounds==2 and mini.alert.visible)
+cmd(""); assert(not mini.alert.visible); create(3)
+""")
+pump(party)
+artisan.execute('assert(countNotice("Poster added Healing Potion ×3")==1 and countNotice("Open: 10")==1)')
+third.execute('create(4)')
+pump(party)
+artisan.execute('assert(countNotice("Third requested Healing Potion ×4")==1); act(7,"Release Order",2)')
+pump(party)
+poster.execute('assert(countNotice("Artisan released Healing Potion ×2")==1)')
+artisan.execute('act(7,"Mark as Ready",3)')
+pump(party)
+poster.execute('assert(countNotice("Artisan marked ready: Healing Potion ×3")==1 and sounds==4)')
+third.execute('assert(countNotice("Artisan")==0 and countNotice("requested")==0)')
+print("Settings, test sound, closed board glow, partial claims, top-ups and matching orders passed")
+
+saved_alerts=snapshot(poster.globals().CraftsmensTerraceDB)
+awake=guild_client("Poster",saved_alerts)
+awake.execute(notice_ui+"""
+assert(CraftsmensTerraceDB.notifications[UnitGUID()].sound)
+cmd("sync")
+""")
+pump([awake,artisan,third],76)
+awake.execute('assert(countNotice("Artisan")==0 and sounds==0)')
+alt=guild_client("Alt",saved_alerts)
+alt.execute(notice_ui+"""
+board.sideTabs.Settings:OnClick()
+assert(not CraftsmensTerraceDB.notifications[UnitGUID()].sound)
+chooseOption("A crafter takes my order",false)
+board.sideTabs.Orders:OnClick()
+""")
+pump([alt,artisan],90)
+alt.execute('assert(countNotice("Artisan")==0 and #ledger().orders>0)')
+print("Silent replay, relay catch-up and separate character preferences passed")
+
+quiet,helper=guild_client("Quiet"),guild_client("Helper")
+quiet.execute(notice_ui+"""
+board.sideTabs.Settings:OnClick()
+chooseOption("A crafter takes my order",false)
+board.sideTabs.Orders:OnClick()
+create(8)
+""")
+pump([quiet,helper])
+helper.execute('act(1,"Take Order",4)')
+pump([quiet,helper])
+quiet.execute('assert(slots[7].order.qty==4 and countNotice("Helper took")==0)')
+helper.execute('out={}; act(7,"Mark as Ready",4); settle()')
+quiet.execute('step(95)')
+for m in helper.globals().out.values(): deliver(quiet.globals(),m,"Helper")
+quiet.execute('assert(slots[13].order.qty==4 and countNotice("Helper marked ready")==0)')
+print("Muted customer action and late direct event update the board silently passed")
+
 customer=guild_client('Daelus',dict(localBoards={'Player-123-Daelus':dict(serial=1,orders=[fake])}))
 worker=guild_client('Sarinn',closed=True)
 rival=guild_client('Arthur')
@@ -1122,7 +1214,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.4.5a","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.5.0","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1595,8 +1687,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.4.5a","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.4.5a","0.9.1")+":5","Future")
+deliver(g,"R"+q[1:].replace("0.5.0","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.5.0","0.9.1")+":5","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1634,7 +1726,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.4.5a","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.5.0","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -1825,6 +1917,38 @@ pump([reader,late],96)
 late.execute('assert(directory().name=="Alchemist" and directory().recipes[123].materials[2450]==2)')
 print("Local schematic, guild snapshot, offline relay, craftsmen view and order creation passed")
 
+# Reuse a real scan and repeat live packets, including name-only starter orders.
+alch=guild_client("Alchemist",snapshot(book_owner.globals().CraftsmensTerraceDB))
+origin=guild_client("Sender")
+alch.execute(notice_ui+"""
+board.sideTabs.Settings:OnClick()
+chooseOption("My Professions",true)
+chooseOption("Known recipes only",true)
+chooseOption("Alchemy",true)
+cmd("")
+""")
+origin.execute('create(8); settle()')
+packets=[m for m in origin.globals().out.values() if m.startswith("B5:")]
+for _ in range(2):
+    for m in packets: deliver(alch.globals(),m,"Sender")
+alch.execute('assert(countNotice("Sender requested Healing Potion ×8")==1)')
+def top_up():
+    origin.execute("out={}; create(2); settle()")
+    alch.execute("settle()")
+    for m in origin.globals().out.values(): deliver(alch.globals(),m,"Sender")
+top_up()
+alch.execute("""
+assert(countNotice("Sender added Healing Potion ×2")==1)
+cmd(""); board.sideTabs.Settings:OnClick(); chooseOption("Alchemy",false)
+""")
+top_up()
+alch.execute('assert(countNotice("Sender added")==1); chooseOption("Alchemy",true); chooseOption("Include additional quantities",false)')
+top_up()
+alch.execute('assert(countNotice("Sender added")==1); chooseOption("Include additional quantities",true)')
+top_up()
+alch.execute('assert(countNotice("Sender added")==2 and countNotice("Open: 16")==1)')
+print("Profession matching, repeated live packets, profession exclusions and optional additions passed")
+
 enchanter,buyer=guild_client("Enchanter"),guild_client("Buyer")
 for vm in (enchanter,buyer):
     vm.execute(item_api+"""
@@ -1844,6 +1968,12 @@ C_TradeSkillUI={
    reagentSlotSchematics={{quantityRequired=2,reagents={{itemID=2450}}}}} end
 }
 fire(nil,"TRADE_SKILL_SHOW"); timer()
+""")
+enchanter.execute(notice_ui+"""
+board.sideTabs.Settings:OnClick()
+chooseOption("My Professions",true)
+chooseOption("Known recipes only",true)
+board.sideTabs.Orders:OnClick()
 """)
 buyer.execute("""
 C_Spell={GetSpellInfo=function(id)
@@ -1880,6 +2010,7 @@ assert(slots[1].order.spellID==20034 and not slots[1].order.itemID)
 pump([enchanter,buyer])
 enchanter.execute("""
 assert(slots[1].order.spellID==20034 and slots[1].order.icon==321)
+assert(countNotice("Buyer requested Enchant Weapon - Crusader ×2")==1)
 act(1,"Take Order",2)
 assert(hasText("2 enchants") and hasText("Customer 4   Crafter 0"))
 """)

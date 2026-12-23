@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.4.5a** shares new orders and comments automatically over GUILD.
+Version **0.5.0** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## B5 diagnostics
@@ -21,6 +21,31 @@ Download **CraftsmensTerrace.zip** from [Releases](https://github.com/Kilaroniku
 Extract directly into `_forever_/Interface/AddOns/`. The ZIP includes the
 `CraftsmensTerrace` folder. Skip GitHub's automatic source archives.
 Restart WoW after first installation. For updates, replace the files and use `/reload`.
+
+## Notifications
+
+Open **Settings** (the gear on the right). Preferences are saved separately
+for each character. **Test Notification** previews the selected delivery
+methods locally. It never posts an order.
+
+- **Disabled** is the default for new work. Customer updates are independent.
+- **Matching Orders** watches items and direct enchants you already have
+  In Progress, regardless of customer.
+- **My Professions** uses your scanned professions. Open each profession
+  on this character first. Select which professions to watch and optionally
+  enable **Known recipes only**. A reagent used by a profession does not
+  automatically count as a product of that profession.
+- **Include additional quantities** reports the increase and remaining
+  Open balance when a customer adds to an order.
+
+By default, a crafter taking, releasing or marking your order ready sends
+a chat message and highlights the minimap button if Orders is out of view.
+Hover for the latest alert. Open Orders to clear it. Sound is opt-in and
+limited to one cue per two seconds. A claim can still be provisional.
+
+Only fresh, accepted changes sent directly by another player trigger alerts.
+Reloads, duplicates, sample orders and journal repairs stay silent. Check
+the board for changes made while offline.
 
 ## Direct enchants
 

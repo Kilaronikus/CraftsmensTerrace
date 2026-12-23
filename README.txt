@@ -1,8 +1,14 @@
-Craftsmen's Terrace 0.4.5a | Forever 16001
+Craftsmen's Terrace 0.5.0 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
 Drag it around the rim. /cterrace minimap reset restores the default position.
+Settings (gear tab) saves notifications per character. New work alerts start
+disabled. Matching Orders watches your In Progress items and enchants.
+My Professions uses your scanned professions. Open each profession first.
+Customer updates default to chat and a minimap highlight. Sound is optional.
+Hover for the last alert. Open Orders to clear it. Test Notification is local.
+Journal repairs and demo cards do not trigger alerts.
 Drag the title, scroll each column with the wheel, hover to see related parts.
 New Order and Edit use a progressive slider from 1 to 200. Type an exact
 quantity up to 9999 or adjust it by one with +/-. Click a card with
@@ -114,6 +120,7 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.5.0 - per-character alerts for new work and customer updates.
 Changelog 0.4.5a - local enchant trials. Click Show Samples and open Catalog.
 Clear Known craftsmen only and select Enchanting [Demo]. Orders created
 from [Demo] entries reset on reload. Ordinary orders still sync.

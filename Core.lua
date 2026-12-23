@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.4.5a"
+local prefix, version = "CTerrace01", "0.5.0"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -243,7 +243,7 @@ local function onMessage(msg,sender)
     received=received+1
 end
 -- The preview stays in the existing TOC entry so a running client can /reload.
-local board
+local board,minimapButton
 local B = {
     columns = {"Open", "In Progress", "Ready"},
     preview = "Local orders  |  Guild: ",
@@ -1118,6 +1118,105 @@ local function itemKey(o)
     return "name:"..o.item:lower()
 end
 
+-- Preferences belong to the character, never to a replicated order.
+local alerts={defaults={mode="off",TAKE=true,RELEASE=true,READY=true,extra=true,
+    chat=true,sound=false,glow=true,known=false}}
+function alerts.options()
+    local id=UnitGUID("player")
+    db.notifications=db.notifications or {}
+    local p=db.notifications[id] or {}
+    db.notifications[id]=p
+    for k,v in pairs(alerts.defaults) do if p[k]==nil then p[k]=v end end
+    p.excluded=p.excluded or {}
+    return p
+end
+function alerts.clear()
+    alerts.last=nil
+    alerts.nextSound=nil
+    if minimapButton then minimapButton.alert:Hide() end
+end
+function alerts.send(p,message,test)
+    if p.chat then say(message) end
+    if p.sound and PlaySound and (test or GetTime()>=(alerts.nextSound or 0)) then
+        alerts.nextSound=GetTime()+2
+        query(PlaySound,(SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081,"SFX")
+    end
+    if p.glow and (test or not board or not board:IsShown() or not board.sideTabs.Orders.gold:IsShown()) then
+        alerts.last=message
+        if minimapButton then minimapButton.alert:Show() end
+    end
+end
+function alerts.professions()
+    local own={}
+    for _,t in pairs(book.directory()) do
+        if t.guid==UnitGUID("player") then own[t.label]=t end
+    end
+    return own
+end
+function alerts.matches(p,o)
+    if p.mode=="matching" then
+        for _,part in ipairs(net.data.orders) do
+            if part.stage==2 and net.assigned(part) then
+                if itemKey(part)==itemKey(o) then return true end
+                if not part.spellID and not o.spellID and (not part.itemID or not o.itemID)
+                    and part.item:lower()==o.item:lower() then return true end
+            end
+        end
+    elseif p.mode=="professions" then
+        local entry=catalog[o.spellID and "s"..o.spellID or "i"..(o.itemID or "")]
+        -- Older and starter orders may carry only a display name.
+        if not o.itemID and not o.spellID then
+            local label=o.item:lower()
+            for _,candidate in pairs(catalog) do
+                if candidate.id and candidate.title and candidate.title:lower()==label then
+                    if entry then return false end
+                    entry=candidate
+                end
+            end
+        end
+        local item=o.itemID or (entry and entry.id)
+        for label,t in pairs(alerts.professions()) do
+            if not p.excluded[label] then
+                if not p.known and entry and entry.createdBy and entry.createdBy[label] then return true end
+                if o.spellID then
+                    local r=t.recipes[o.spellID]
+                    if r and r.output==0 then return true end
+                elseif item then
+                    for _,r in pairs(t.recipes) do if r.output==item then return true end end
+                end
+            end
+        end
+    end
+end
+function alerts.live(e,meta,applied)
+    local p=alerts.options()
+    local kind=e.kind
+    local suffix="  (#G"..e.root:match("(%d+)$")..")"
+    if kind=="CREATE" or kind=="EDIT" then
+        if p.mode=="off" or meta.ownerGUID~=e.author or #e.rows~=1 then return end
+        local o=e.rows[1]
+        local delta=o.qty-e.before
+        if o.stage~=1 or delta<=0 or (kind=="EDIT" and not p.extra) or not alerts.matches(p,o) then return end
+        local available=0
+        for _,part in ipairs(net.data.orders) do
+            if part.root==e.root and part.stage==1 then available=available+part.qty end
+        end
+        if available>0 then
+            alerts.send(p,e.actor..(kind=="EDIT" and " added " or " requested ")..o.item.." ×"..delta..
+                "  •  Open: "..available..suffix)
+        end
+    elseif meta.ownerGUID==UnitGUID("player") and p[kind] then
+        local verb=({TAKE=" took ",RELEASE=" released ",READY=" marked ready: "})[kind]
+        if not verb then return end
+        for _,o in ipairs(net.data.orders) do
+            if o.root==e.root then
+                alerts.send(p,e.actor..verb..o.item.." ×"..applied..suffix)
+                return
+            end
+        end
+    end
+end
+
 -- Work cards are disposable views. Only their constituent records enter SavedVariables.
 local function sameWork(a,b)
     return a.root==b.root and a.stage==b.stage and a.customer==b.customer
@@ -1721,7 +1820,7 @@ do
             state.partSerial=math.max(state.partSerial,tonumber(row.id:match("%-P(%d+)$")) or 0)
         end
         local comments=base.comments
-        local changed
+        local changed,applied
         for _,e in ipairs(events) do
             local n,moved
             if e.kind=="EDIT" and e.author==base.author then
@@ -1729,7 +1828,10 @@ do
             elseif e.stage then
                 n,moved=applyMove(state,e)
             end
-            if e==focus then changed=moved end
+            if e==focus then
+                changed=moved
+                if e==events[#events] then applied=n or (e==base and 1 or 0) end
+            end
             if n and e.author==guid then
                 local old=results[e.check]
                 if (old and old~=n) or (e==focus and n==0) then
@@ -1782,7 +1884,7 @@ do
         end
         data.versions[root]={owner=base.actor,ownerGUID=base.author,conflict=conflicts[root],rev=#history[root],active=active,
             check=#history[root].."."..checksum(table.concat(bodies,"\n"))}
-        return changed
+        return changed,applied
     end
     local function index(e)
         e.check=checksum(e.body)
@@ -1808,7 +1910,7 @@ do
     end
     local function append(e,localEvent,direct)
         if not index(e) then return end
-        local changed=replay(e.root,localEvent and e)
+        local changed,applied=replay(e.root,(localEvent or direct) and e)
         if localEvent then
             local message=emit(e.body,"E"..e.id)
             if message and e.kind=="TAKE" then
@@ -1828,6 +1930,11 @@ do
             if (meta and meta.ownerGUID==guid) or (closed[e.root] and e.author==guid) then advertise(e.root) end
             net.received=net.received+1
             if net.refresh then net.refresh(e.root) end
+            -- No alerts from repair pages, replay, duplicate or superseded events.
+            if direct and applied and applied>0 and meta and not meta.conflict and e.author~=guid
+                and e.at<=now()+5 and now()-e.at<ttl then
+                alerts.live(e,meta,applied)
+            end
         end
         return changed
     end
@@ -2056,6 +2163,7 @@ do
             board:Hide()
             board=nil
         end
+        alerts.clear()
         scope,data,net.data,net.refresh=id,nil,nil,nil
         book.waitingSpells={}
         queue,packets,cooldown={},{},{}
@@ -3569,6 +3677,110 @@ function book.window(w,open,mode,highlightTab)
     return page
 end
 
+function alerts.settings(w)
+    local page=CreateFrame("Frame",nil,w)
+    page:SetPoint("TOPLEFT",16,-54)
+    page:SetSize(815,484)
+    page:SetFrameLevel(w:GetFrameLevel()+12)
+    page:EnableMouse(true)
+    fill(page,.085,.062,.044,1)
+    parchment(page,2,.20)
+    local p=alerts.options()
+    local checks,modes,skills={},{},{}
+    local paint,seen
+    local offset=0
+    local function heading(x,y,title)
+        strip(page,x,y,383,32,.15,.105,.065)
+        strip(page,x,y+31,383,1,.54,.37,.15)
+        textAt(page,"GameFontNormal",x+10,y+9,360):SetText(title)
+    end
+    local function check(x,y,label,click)
+        local c=CreateFrame("CheckButton",nil,page,"UICheckButtonTemplate")
+        c:SetPoint("TOPLEFT",x,-y)
+        c:SetSize(26,26)
+        c.caption=textAt(c,"GameFontHighlight",30,6,340)
+        c.caption:SetText(label)
+        c:SetScript("OnClick",click)
+        return c
+    end
+    local function option(x,y,key,label)
+        checks[key]=check(x,y,label,function(c)
+            p[key]=not not c:GetChecked()
+            if key=="glow" and not p.glow then alerts.clear() end
+            paint()
+        end)
+    end
+    textAt(page,"GameFontNormalLarge",10,12,795,"CENTER"):SetText("Notifications  •  "..UnitName("player"))
+    strip(page,407,46,1,374,.43,.29,.13)
+    heading(13,44,"New work")
+    for i,s in ipairs({{"off","Disabled"},{"matching","Matching Orders"},{"professions","My Professions"}}) do
+        local key=s[1]
+        modes[key]=check(20,84+32*(i-1),s[2],function() p.mode=key paint() end)
+    end
+    local hint=textAt(page,"GameFontHighlightSmall",23,183,365)
+    option(20,208,"extra","Include additional quantities")
+    option(20,240,"known","Known recipes only")
+    heading(13,278,"Scanned professions")
+    local empty=textAt(page,"GameFontHighlightSmall",23,327,365)
+    empty:SetText("Open a profession to scan your recipes.")
+    for i=1,6 do
+        local c=check(20+188*((i-1)%2),318+31*math.floor((i-1)/2),"",function(self)
+            if self:GetChecked() then p.excluded[self.trade]=nil else p.excluded[self.trade]=true end
+        end)
+        c.caption:SetWidth(155)
+        skills[i]=c
+    end
+    local prev=button(page,312,282,34,"<",function() offset=offset-6 paint() end)
+    local nextPage=button(page,351,282,34,">",function() offset=offset+6 paint() end)
+    heading(419,44,"My orders")
+    option(426,84,"TAKE","A crafter takes my order")
+    option(426,116,"RELEASE","A crafter releases my order")
+    option(426,148,"READY","My order is ready")
+    heading(419,208,"Delivery")
+    option(426,252,"chat","Chat message")
+    option(426,286,"sound","Sound effect")
+    option(426,320,"glow","Highlight the minimap button")
+    textAt(page,"GameFontHighlightSmall",428,364,365):SetText("Open Orders to clear the highlight.")
+    strip(page,13,426,789,1,.54,.37,.15)
+    local status=textAt(page,"GameFontHighlightSmall",22,448,575)
+    button(page,636,440,155,"Test Notification",function()
+        alerts.send(p,"Test notification  •  Healing Potion ×5",true)
+    end)
+    paint=function()
+        seen=book.change
+        for k,c in pairs(modes) do c:SetChecked(k==p.mode) end
+        for k,c in pairs(checks) do c:SetChecked(p[k]) end
+        checks.extra:SetEnabled(p.mode~="off")
+        checks.known:SetEnabled(p.mode=="professions")
+        hint:SetText(p.mode=="matching" and "Items and enchants you have in progress." or
+            p.mode=="professions" and "Products of the professions selected below." or
+            "Your own order updates are controlled separately.")
+        local names={}
+        for label in pairs(alerts.professions()) do names[#names+1]=label end
+        table.sort(names)
+        offset=math.max(0,math.min(offset,6*math.floor((#names-1)/6)))
+        if #names==0 then empty:Show() else empty:Hide() end
+        if #names>6 then prev:Show() nextPage:Show() else prev:Hide() nextPage:Hide() end
+        prev:SetEnabled(offset>0)
+        nextPage:SetEnabled(offset+6<#names)
+        for i,c in ipairs(skills) do
+            c.trade=names[offset+i]
+            if c.trade then
+                c.caption:SetText(c.trade)
+                c:SetChecked(not p.excluded[c.trade])
+                c:SetEnabled(p.mode=="professions")
+                c:Show()
+            else c:Hide() end
+        end
+        status:SetText((p.chat or p.sound or p.glow) and "Changes are saved automatically for this character." or
+            "All delivery methods are disabled.")
+    end
+    page:SetScript("OnShow",paint)
+    page:SetScript("OnUpdate",function() if seen~=book.change then paint() end end)
+    paint()
+    return page
+end
+
 local tabWidth=46
 local function sideTabs(w,navigate)
     local tabs={}
@@ -3583,6 +3795,7 @@ local function sideTabs(w,navigate)
         {"Orders","INV_Misc_Note_01"},
         {"Catalog","INV_Misc_Book_09"},
         {"Craftsmen","Trade_BlackSmithing"},
+        {"Settings","INV_Misc_Gear_01"},
     }) do
         local label=spec[1]
         local tab=CreateFrame("Button",nil,w)
@@ -3615,6 +3828,7 @@ local function sideTabs(w,navigate)
         tab:SetScript("OnClick",function() leave() navigate(label,highlightTab) end)
     end
     highlightTab("Orders")
+    w.highlightTab=highlightTab
     return tabs
 end
 
@@ -3957,10 +4171,16 @@ local function createBoard()
         end
     end
     for i=1,#B.columns do makeColumn(i) end
-    local browser
+    local browser,settings
     w.sideTabs=sideTabs(w,function(label,highlightTab)
         if dragging or mask:IsShown() or quantityMask:IsShown() then return end
-        if label=="Orders" then
+        if settings then settings:Hide() end
+        if label=="Settings" then
+            if browser then browser:Hide() end
+            if not settings then settings=alerts.settings(w) end
+            settings:Show()
+        elseif label=="Orders" then
+            alerts.clear()
             if browser then browser:Hide() end
         elseif browser then
             browser:switchTo(label)
@@ -4034,8 +4254,10 @@ local function createBoard()
         local stamp=now()
         if lastTick~=stamp then tick(stamp) end
     end)
-    w:SetScript("OnShow",function() fit() tick() end)
+    w:SetScript("OnShow",function() alerts.clear() fit() tick() end)
     w:SetScript("OnHide",function()
+        if settings then settings:Hide() end
+        w.highlightTab("Orders")
         if browser then browser:Hide() end
         stopDrag(true)
         quantityMask:Hide()
@@ -4044,10 +4266,10 @@ local function createBoard()
             if GameTooltip:IsOwned(c) then leave() break end
         end
     end)
+    alerts.clear()
     refresh()
     return w
 end
-local minimapButton
 local function positionButton(x,y)
     local length=math.sqrt(x*x+y*y)
     if length<0.001 then return end
@@ -4095,6 +4317,13 @@ local function setupMinimap()
     local b=CreateFrame("Button","CraftsmensTerraceMinimapButton",Minimap)
     minimapButton=b
     b:SetSize(32,32)
+    b.alert=b:CreateTexture(nil,"OVERLAY",nil,3)
+    b.alert:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    b.alert:SetSize(46,46)
+    b.alert:SetPoint("CENTER",b,"CENTER",0,0)
+    b.alert:SetVertexColor(1,.78,.15)
+    b.alert:SetBlendMode("ADD")
+    if not alerts.last then b.alert:Hide() end
     b:SetFrameLevel(Minimap:GetFrameLevel()+8)
     b:RegisterForClicks("LeftButtonUp","RightButtonUp")
     b:RegisterForDrag("LeftButton")
@@ -4128,6 +4357,7 @@ local function setupMinimap()
         if dragging then return end
         GameTooltip:SetOwner(b,"ANCHOR_LEFT")
         GameTooltip:AddLine(L.title.."  "..version)
+        if alerts.last then GameTooltip:AddLine(alerts.last,1,.82,.25,true) end
         GameTooltip:AddLine("Left-click: Toggle order board",1,1,1)
         GameTooltip:AddLine("Right-click: Diagnostics",1,1,1)
         GameTooltip:AddLine("Drag to move around the minimap",.8,.8,.8)

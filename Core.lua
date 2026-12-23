@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.4.1a"
+local prefix, version = "CTerrace01", "0.4.1b"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -2287,14 +2287,18 @@ function book.unpackSupply(s)
 end
 
 function book.supplyPanel(mask,f,changed)
-    local panel=merchantFrame(mask,320,374)
+    -- Take Order has less vertical space than the full order card.
+    local height=f:GetHeight()
+    local compact=height<374
+    local firstY,step,rowHeight=compact and 64 or 74,compact and 45 or 49,compact and 42 or 44
+    local panel=merchantFrame(mask,320,height)
     panel:ClearAllPoints()
     panel:SetPoint("LEFT",f,"RIGHT",2,0)
     panel:EnableMouseWheel(true)
     local title=textAt(panel,"GameFontNormal",14,20,292,"CENTER")
-    local summary=textAt(panel,"GameFontHighlightSmall",15,52,290,"CENTER")
-    local footer=textAt(panel,"GameFontHighlightSmall",14,330,292,"CENTER")
-    local hint=textAt(panel,"GameFontNormalSmall",14,348,292,"CENTER")
+    local summary=textAt(panel,"GameFontHighlightSmall",15,compact and 46 or 52,290,"CENTER")
+    local footer=textAt(panel,"GameFontHighlightSmall",14,height-44,292,"CENTER")
+    local hint=textAt(panel,"GameFontNormalSmall",14,height-26,292,"CENTER")
     local plan,key,preferred,editable,offset,qty,revisionAt
     local slots={}
     local controls,viewing
@@ -2399,11 +2403,11 @@ function book.supplyPanel(mask,f,changed)
         controls.more=button(mix,245,0,24,"+",function() adjust(1) end)
         controls:Hide()
     end
-    for i=1,5 do
+    for i=1,(compact and 3 or 5) do
         local slot=CreateFrame("Frame",nil,panel)
         slots[i]=slot
-        slot:SetPoint("TOPLEFT",14,-74-(i-1)*49)
-        slot:SetSize(292,44)
+        slot:SetPoint("TOPLEFT",14,-firstY-(i-1)*step)
+        slot:SetSize(292,rowHeight)
         fill(slot,.06,.04,.02,i%2==1 and .58 or .28)
         slot.icon=inventorySlot(slot,4,2,20)
         slot.label=textAt(slot,"GameFontNormalSmall",29,7,188)

@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.4.1a** shares new orders and comments automatically over GUILD.
+Version **0.4.1b** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Install
@@ -19,7 +19,8 @@ to select a reagent and adjust the customer's units per craft with − and +.
 
 Open an **Open** or **In Progress** card to view the materials panel. It also
 appears when choosing a quantity during a drag from Open to In Progress.
-Each batch rounds up using minimum yield. Scroll for more than five reagents.
+Each batch rounds up using minimum yield. Scroll for more than three reagents
+in the compact Take Order dialog or five on the full card.
 Shortages compare local bags with the crafter's share. Customers reviewing
 another player's work see their own share. Negotiable and self-crafted orders
 use the full batch. No extra orders are created.

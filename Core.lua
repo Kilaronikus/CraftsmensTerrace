@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.4.1b"
+local prefix, version = "CTerrace01", "0.4.1c"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -485,17 +485,24 @@ end
 local gatheredBy={}
 local function professionLabel(e)
     local source=gatheredBy[e.id]
-    local roles=e.usedBy or e.createdBy
-    if not roles then return source end
-    local first,n=nil,0
-    for profession in pairs(roles) do
-        if not first or profession<first then first=profession end
-        n=n+1
+    if not e.createdBy and not e.usedBy then return source end
+    local names,seen={},{}
+    if source then names[1],seen[source]=source,true end
+    local function append(roles)
+        if not roles then return end
+        local sorted={}
+        for name in pairs(roles) do
+            if not seen[name] then sorted[#sorted+1]=name end
+        end
+        table.sort(sorted)
+        for _,name in ipairs(sorted) do
+            names[#names+1],seen[name]=name,true
+        end
     end
-    if not first then return source end
-    local label=n>1 and (first.." +"..(n-1)) or first
-    if source and not roles[source] then label=label.." / "..source end
-    return label
+    append(e.createdBy)
+    append(e.usedBy)
+    if #names<2 then return names[1] end
+    return names[1].."/"..names[2]..(#names>2 and (" +"..(#names-2)) or "")
 end
 local function remember(id,title,icon,spell)
     if type(id)~="number" or id<=0 or type(title)~="string" or title=="" or title:find("[|%c]") then return end
@@ -795,7 +802,7 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
                 b.label:SetText(e.title)
                 local profession=e.profession
                 b.trade:SetText(profession or "")
-                b.label:SetWidth(profession and (318-math.min(168,math.ceil(b.trade:GetStringWidth()))) or 326)
+                b.label:SetWidth(profession and (318-math.min(212,math.ceil(b.trade:GetStringWidth()))) or 326)
                 if offset+i==selected then b.mark:Show() else b.mark:Hide() end
                 b:Show()
             else b:Hide() end
@@ -822,7 +829,7 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
         b.icon:SetSize(22,22)
         b.icon:SetPoint("LEFT",3,0)
         b.label=textAt(b,"GameFontHighlight",32,6,326)
-        b.trade=textAt(b,"GameFontNormalSmall",190,7,168,"RIGHT")
+        b.trade=textAt(b,"GameFontNormalSmall",146,7,212,"RIGHT")
         b.mark=fill(b,1,.72,.2,.17,0,"BORDER")
         fill(b,1,.72,.2,.27,0,"HIGHLIGHT")
         b:SetScript("OnClick",function(self) choose(self.entry) end)
@@ -2320,13 +2327,13 @@ function book.supplyPanel(mask,f,changed)
         return table.concat(out," ")
     end
     local function paint()
-        if not plan then return end
-        local crafts=qty and plan.low>0 and math.ceil(qty/plan.low)
-        local complete=plan.low>0 and not plan.partial and #plan.rows>0
+        local complete=plan and plan.low>0 and not plan.partial and #plan.rows>0
         if editable then
-            controls.mode:SetText("Materials: "..plan.mode)
-            controls.mode:SetEnabled(complete)
-            if plan.mode=="Mixed" and complete then
+            controls.mode:SetText("Materials: "..(plan and plan.mode or "Negotiable"))
+            controls.mode:SetEnabled(not not complete)
+            controls.reason:SetText(complete and "" or plan and "Incomplete recipe data" or
+                panel.hasItem and "No recipe in guild catalog" or "Select an item")
+            if complete and plan.mode=="Mixed" then
                 local row=plan.rows[offset+1]
                 controls.label:SetText(matName(row))
                 controls.value:SetText(row.mine.."/"..row.total)
@@ -2338,6 +2345,8 @@ function book.supplyPanel(mask,f,changed)
             else controls.mix:Hide() end
             return
         end
+        if not plan then return end
+        local crafts=qty and plan.low>0 and math.ceil(qty/plan.low)
         title:SetText("Materials  •  "..plan.mode)
         summary:SetText(not qty and "Enter a valid quantity" or not crafts and "Unknown recipe yield" or
             (crafts.." craft"..(crafts==1 and "" or "s").."  •  "..plan.low..
@@ -2379,12 +2388,14 @@ function book.supplyPanel(mask,f,changed)
         controls=CreateFrame("Frame",nil,f)
         controls:SetPoint("TOPLEFT",22,-292)
         controls:SetSize(446,26)
+        controls.reason=textAt(controls,"GameFontHighlightSmall",183,6,261)
         controls.mix=CreateFrame("Frame",nil,controls)
         controls.mix:SetPoint("TOPLEFT",176,0)
         controls.mix:SetSize(270,26)
         panel.controls=controls
         local cycle={Negotiable="Customer",Customer="Crafter",Crafter="Mixed",Mixed="Negotiable"}
         controls.mode=button(controls,0,0,174,"",function()
+            if not plan or plan.partial or plan.low<=0 or #plan.rows==0 then return end
             plan.mode=cycle[plan.mode]
             offset=0
             changed()
@@ -2440,7 +2451,8 @@ function book.supplyPanel(mask,f,changed)
         local item=entry and (entry.id or entry.itemID)
         local spell=entry and entry.spellID
         local nextKey=item and "i"..item or spell and "s"..spell
-        if key~=nextKey or (not plan and revisionAt~=book.change) then
+        self.hasItem=entry~=nil
+        if key~=nextKey or (revisionAt~=book.change and (not plan or plan.mode=="Negotiable")) then
             key,revisionAt,plan,offset=nextKey,book.change,nil,0
             if key then
                 local best,stamp
@@ -2468,9 +2480,7 @@ function book.supplyPanel(mask,f,changed)
             f:SetPoint("CENTER",mask,"CENTER",show and -161 or 0,0)
         end
         if show then panel:Show() else panel:Hide() end
-        if controls and editable then
-            if plan then controls:Show() else controls:Hide() end
-        end
+        if controls and editable then controls:Show() end
         if show or editable then paint() end
     end
     return panel
@@ -2567,7 +2577,7 @@ local function orderDialog(w,data,refresh,examples,request)
     local nextPage=button(f,430,170,32,">",function() turn(1) end)
     local slider=quantitySlider(f,center-72,148,144)
     local limit,busy=9999,false
-    local previewMerge,arrangeActions
+    local previewMerge,seenRecipes,seenCatalog
     local supply=book.supplyPanel(mask,f,function() previewMerge() end)
     f.supply=supply
     local function setAmount(n,source)
@@ -2620,7 +2630,7 @@ local function orderDialog(w,data,refresh,examples,request)
         if name:GetText()=="" then hint:Show() else hint:Hide() end
         local match=lookup(item)
         supply:update(match,tonumber(qty:GetText()))
-        if arrangeActions then arrangeActions() end
+        seenRecipes,seenCatalog=book.change,revision
         icon:SetTexture(match and match.icon or "Interface\\Icons\\INV_Misc_Note_01")
         if current then warning:SetText("") return end
         local n=tonumber(qty:GetText())
@@ -2637,6 +2647,8 @@ local function orderDialog(w,data,refresh,examples,request)
     local timing={}
     for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),272,153,"CENTER") end
     local function updateTiming(stamp)
+        if editing and not current and not menu:IsShown() and
+            (seenRecipes~=book.change or seenCatalog~=revision) then previewMerge() end
         supply:refreshBags()
         if editing and officerAccess() then priority:Show() else priority:Hide() end
         if current and not editing then showComment(stamp) end
@@ -2653,8 +2665,8 @@ local function orderDialog(w,data,refresh,examples,request)
         end
     end
     local primary,secondary,edit,duplicate,close
-    arrangeActions=function()
-        local extra=editing and not current and supply.controls:IsShown() and 28 or 0
+    local function arrangeActions()
+        local extra=editing and not current and 28 or 0
         f:SetHeight(374+extra)
         f.divider:ClearAllPoints()
         f.divider:SetPoint("TOPLEFT",14,-320-extra)

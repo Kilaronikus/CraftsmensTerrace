@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.4.1b | Forever 16001
+Craftsmen's Terrace 0.4.1c | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -30,7 +30,7 @@ Group by Item folds cards from different customers. Click a group to reveal its
 cards, then click or drag individual cards. Samples stay separate.
 Hover over an order to check its total and the quantities in each stage.
 Gathering labels identify common Classic ores, stones, herbs, hides, leather and fish.
-Search shows professions using an item first, then its producers if no uses are known.
+Search lists sources before users, e.g. Herbalism/Alchemy. +N counts additional professions.
 Open professions and the bank to build a persistent local catalog. Clear
 profession filters to index more recipes. /cterrace catalog shows scan counts.
 Open a profession with filters cleared and wait for the scan to finish.
@@ -114,6 +114,8 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.4.1c - stable New Order layout with a reason when Materials is disabled.
+Search now combines gathering, crafting and reagent-use labels.
 Changelog 0.4.1b - Materials matches the drag dialog height. Scroll after three rows.
 Changelog 0.4.1a - material estimates appear when taking or reviewing work.
 Click Materials in New Order to cycle suppliers. Open and In Progress

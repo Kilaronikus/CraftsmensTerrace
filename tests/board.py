@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.1b','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.1c','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.1b','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.1c','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.4.1b'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.4.1c'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
 b.cmd('users')
-assert 'Alice-Forever  v0.4.1b (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.4.1c (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.4.1b' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.4.1c' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -190,6 +190,8 @@ end
 for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetClampRectInsets SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetHeight SetJustifyV SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
 function api:HookScript(key,fn) local prior=self[key]; self[key]=function(...) if prior then prior(...) end; fn(...) end end
 function api:SetTexCoord(...) self.uv={...} end
+function api:SetHeight(h) self.h=h end
+function api:SetEnabled(enabled) self.enabled=enabled end
 function api:SetBackdrop(spec) self.backdrop=spec end
 function api:SetPoint(anchor,x,y) self.anchor,self.px,self.py=anchor,x,y end
 function api:SetSize(w,h) self.w,self.h=w,h end
@@ -1120,7 +1122,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.4.1b","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.4.1c","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1273,13 +1275,13 @@ function lookupRow(name)
 end
 assert(lookupRow("Essence of Earth")=="Alchemy")
 scan("Engineering")
-assert(lookupRow("Essence of Earth")=="Engineering")
+assert(lookupRow("Essence of Earth")=="Alchemy/Engineering")
 scan("Blacksmithing"); scan("Engineering")
 assert(not list.i7078)
 ready=true; fire(nil,"GET_ITEM_INFO_RECEIVED",7078,true)
 assert(list.i7078.usedBy.Engineering and list.i7078.usedBy.Blacksmithing)
-assert(lookupRow("Essence of Fire")=="Blacksmithing +1")
-assert(lookupRow("Essence of Earth")=="Blacksmithing +1")
+assert(lookupRow("Essence of Fire")=="Blacksmithing/Engineering")
+assert(lookupRow("Essence of Earth")=="Alchemy/Blacksmithing +1")
 buttons["Create Order"]:OnClick()
 assert(not list.i7076.createdBy["Blacksmithing +1"])
 """)
@@ -1288,12 +1290,13 @@ roles2.execute("""
 local e=CraftsmensTerraceDB.catalog.enUS.i7076
 assert(e.usedBy.Engineering and e.usedBy.Blacksmithing and e.createdBy.Alchemy)
 """)
-print("Used by priority, multiple professions, delayed item data, migration and reload passed")
+print("Producer and consumer labels, multiple professions, delayed item data, migration and reload passed")
 
 gather=run('return 0','return true',True,False,dict(catalog=dict(enUS={
     'i2772':dict(id=2772,title='Iron Ore',orderable=True,usedBy={'Blacksmithing':True}),
     'i3575':dict(id=3575,title='Iron Bar',orderable=True,createdBy={'Mining':True}),
-    'i2447':dict(id=2447,title='Peacebloom',orderable=True),
+    'i2447':dict(id=2447,title='Peacebloom',orderable=True,usedBy={'Alchemy':True}),
+    'i8949':dict(id=8949,title='Elixir of Agility',orderable=True,createdBy={'Alchemy':True},usedBy={'Leatherworking':True,'Alchemy':True}),
     'i2318':dict(id=2318,title='Light Leather',orderable=True),
     'i6291':dict(id=6291,title='Raw Brilliant Smallfish',orderable=True)})))
 gather.execute(ui+"""
@@ -1311,9 +1314,10 @@ local function verify(q,label)
     end
     error(q)
 end
-verify("Iron Ore","Blacksmithing / Mining")
+verify("Iron Ore","Mining/Blacksmithing")
 verify("Iron Bar","Mining")
-verify("Peacebloom","Herbalism")
+verify("Peacebloom","Herbalism/Alchemy")
+verify("Elixir of Agility","Alchemy/Leatherworking")
 verify("Light Leather","Skinning")
 verify("Raw Brilliant Smallfish","Fishing")
 """)
@@ -1366,7 +1370,12 @@ layout=guild_client("Arthur")
 layout.execute("""
 buttons["+ New Order"]:OnClick()
 local dialog=fields[1].parent
-assert(dialog.w==490 and dialog.h==374)
+assert(dialog.w==490 and dialog.h==402)
+local controls=dialog.supply.controls
+assert(controls.visible and not controls.mode.enabled and controls.reason.text=="Select an item")
+fields[1]:SetText("Iron Bar"); fields[1]:OnTextChanged(true)
+assert(controls.visible and not controls.mode.enabled and controls.reason.text=="No recipe in guild catalog")
+assert(dialog.h==402 and not dialog.supply.visible)
 local function centered(label)
     local left,right=buttons[label],buttons.Close
     assert(left.px>=16 and math.abs(left.px-(dialog.w-right.px-right.w))<=1)
@@ -1586,8 +1595,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.4.1b","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.4.1b","0.9.1")+":5","Future")
+deliver(g,"R"+q[1:].replace("0.4.1c","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.4.1c","0.9.1")+":5","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1625,7 +1634,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.4.1b","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.4.1c","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -1723,9 +1732,23 @@ C_TradeSkillUI={
 fire(nil,"TRADE_SKILL_SHOW"); timer()
 assert(directory().rank==225 and directory().recipes[123].materials[2450]==2 and not directory().recipes[124])
 """)
+reader.execute("""
+buttons["+ New Order"]:OnClick()
+fields[1]:SetText("Healing Potion"); fields[1]:OnTextChanged(false)
+fields[2]:SetText("19")
+local controls=fields[1].parent.supply.controls
+assert(controls.visible and not controls.mode.enabled)
+""")
 pump([book_owner,reader],60)
 reader.execute("""
 assert(directory().recipes[123].low==1 and directory().recipes[123].high==2)
+board:OnUpdate()
+local dialog=fields[1].parent
+assert(dialog.supply.controls.mode.enabled and dialog.h==402 and fields[2].text=="19")
+buttons.Close:OnClick()
+""")
+print("New Order stays fixed and enables Materials on incoming guild recipe passed")
+reader.execute("""
 local tabs=CraftsmensTerraceBoard.sideTabs
 assert(tabs.Orders.gold:IsShown() and not tabs.Catalog.gold:IsShown())
 tabs.Craftsmen:OnClick()
@@ -1778,6 +1801,13 @@ function contribute()
     panel.controls.more:OnClick()
 end
 planOrder(5)
+assert(panel.controls.mode.enabled and panel.controls.reason.text=="")
+assert(fields[1].parent.h==402)
+fields[1]:SetText("Iron Bar"); fields[1]:OnTextChanged(true)
+assert(not panel.controls.mode.enabled and panel.controls.visible and fields[1].parent.h==402)
+assert(not panel.controls.mix.visible and not panel:pack())
+fields[1]:SetText("Healing Potion"); fields[1]:OnTextChanged(true)
+assert(panel.controls.mode.enabled and fields[1].parent.h==402)
 panel.controls.mode:OnClick()
 assert(panel:pack()=="Materials Customer #123 x1-2 2450=2/2")
 panel.controls.mode:OnClick()
@@ -1882,6 +1912,7 @@ buttons.Close:OnClick()
 r.partial=true
 planOrder(7)
 assert(not panel.visible and panel:pack()==nil)
+assert(not panel.controls.mode.enabled and panel.controls.reason.text=="Incomplete recipe data")
 buttons["Create Order"]:OnClick()
 for i=1,3 do if not slots[i].order.supply then slots[i]:OnMouseUp("LeftButton") end end
 assert(panel.visible and shows("Incomplete data"))

@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.4.1b** shares new orders and comments automatically over GUILD.
+Version **0.4.1c** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Install
@@ -13,7 +13,9 @@ Restart WoW after first installation. For updates, replace the files and use `/r
 
 ## Materials
 
-For a scanned recipe, click **Materials** in New Order to cycle through
+New Order keeps **Materials** visible even without a recipe. The disabled
+button explains missing or incomplete data. You can still place the order.
+For a scanned recipe, click **Materials** to cycle through
 Negotiable (default), Customer, Crafter and Mixed. In Mixed, use the arrows
 to select a reagent and adjust the customer's units per craft with − and +.
 
@@ -72,14 +74,10 @@ to expose more recipes. Open the bank to include stored items. No external
 addon is required. The catalog grows as characters encounter items and is
 shared across those characters for each client language.
 
-Search uses text for every profession. Gathering sources for common Classic
-materials appear after the recipe profession, e.g. Blacksmithing / Mining.
-If no recipe is known, only the gathering profession appears.
-
-Search labels prioritize professions that use the item as a reagent. If no
-uses are known, the label shows a profession that produces the item.
-"Alchemy +2" means two other professions in the same category. Reopen
-professions after upgrading to collect reagent associations.
+Search labels list gathering, crafting and consuming professions in that
+order, e.g. Herbalism/Alchemy or Alchemy/Leatherworking. Each profession
+appears once. A +N counts additional professions beyond the first two.
+Open professions to collect recipe associations.
 
 The catalog excludes quest items and items that bind on pickup or to an
 account. Items that bind on equip or use remain searchable. The filter

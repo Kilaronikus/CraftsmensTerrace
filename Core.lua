@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.5.1"
+local prefix, version = "CTerrace01", "0.6.0"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -866,7 +866,9 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
         end
     end
     local function rebuild(seed)
-        if seed then picked=seed.spellID and catalog["s"..seed.spellID] or nil end
+        if seed then
+            picked=seed.spellID and catalog["s"..seed.spellID] or seed.itemID and catalog["i"..seed.itemID] or nil
+        end
         menu:Hide()
         index,keys,byTitle={},{},{}
         for _,o in ipairs(examples) do if not o.spellID then add(o.item,o.icon) end end
@@ -2835,6 +2837,12 @@ function book.supplyPanel(mask,f,changed)
     return panel
 end
 
+function book.basket(data)
+    local key=UnitGUID("player").."/"..(data==net.data and net.tag or "local")
+    db.baskets=db.baskets or {}
+    db.baskets[key]=db.baskets[key] or {rows={},templates={}}
+    return db.baskets[key]
+end
 local function orderDialog(w,data,refresh,examples,request)
     local mask = CreateFrame("Frame",nil,w)
     mask:SetAllPoints(w)
@@ -2926,7 +2934,7 @@ local function orderDialog(w,data,refresh,examples,request)
     local nextPage=button(f,430,170,32,">",function() turn(1) end)
     local slider=quantitySlider(f,center-72,148,144)
     local limit,busy=9999,false
-    local previewMerge,seenRecipes,seenCatalog,demoChoice
+    local previewMerge,seenRecipes,seenCatalog,demoChoice,basketIndex
     local demoSerial=0
     local supply=book.supplyPanel(mask,f,function() previewMerge() end)
     f.supply=supply
@@ -2985,7 +2993,7 @@ local function orderDialog(w,data,refresh,examples,request)
         icon:SetTexture(match and match.icon or "Interface\\Icons\\INV_Misc_Note_01")
         demoChoice=match and match.sample
         if not current then
-            info:SetText(demoChoice and "Demo only  •  Resets on reload" or
+            info:SetText(basketIndex and "Basket draft  •  Not published" or demoChoice and "Demo only  •  Resets on reload" or
                 ((net.data and "Shared with guild  •  " or "Local  •  ")..UnitName("player")))
             if demoChoice then merge:Hide() priority:Hide() else merge:Show() end
         end
@@ -3025,7 +3033,7 @@ local function orderDialog(w,data,refresh,examples,request)
             else label:SetText("") end
         end
     end
-    local primary,secondary,edit,duplicate,close
+    local primary,secondary,edit,duplicate,close,addToBasket
     local function arrangeActions()
         local extra=editing and not current and 28 or 0
         f:SetHeight(374+extra)
@@ -3034,6 +3042,7 @@ local function orderDialog(w,data,refresh,examples,request)
         warning:ClearAllPoints()
         warning:SetPoint("TOPLEFT",18,-298-extra)
         local actions={primary}
+        if addToBasket:IsShown() then actions[#actions+1]=addToBasket end
         if secondary:IsShown() then actions[#actions+1]=secondary end
         if edit:IsShown() then actions[#actions+1]=edit end
         actions[#actions+1]=close
@@ -3047,10 +3056,11 @@ local function orderDialog(w,data,refresh,examples,request)
             x=x+action:GetWidth()+gap
         end
     end
-    local function open(o,mode)
+    local function open(o,mode,index)
+        basketIndex=index
         mask.root=mode~="copy" and o and o.root or nil
         if not mode or mode=="new" then page=1 end
-        history=commentsFor(data,o)
+        history=not basketIndex and commentsFor(data,o)
         local selected=history and history[page]
         if not mode and history and #history>1 then prev:Show() nextPage:Show()
         else prev:Hide() nextPage:Hide() end
@@ -3058,13 +3068,14 @@ local function orderDialog(w,data,refresh,examples,request)
         menu:Hide()
         mask:Show()
         warning:SetText("")
-        local creating = not o or mode=="copy"
+        local creating = not o or mode=="copy" or basketIndex~=nil
         if creating then current=nil end
-        priority:SetChecked(not creating and o.guild or false)
-        if creating then merge:Show() merge:SetChecked(true) else merge:Hide() end
+        priority:SetChecked(o and (basketIndex or not creating) and o.guild or false)
+        if creating then merge:Show() merge:SetChecked(not basketIndex or not o or o.merge~=false) else merge:Hide() end
+        if creating and not basketIndex then addToBasket:Show() else addToBasket:Hide() end
         if not editing and not o.sample then duplicate:Show() else duplicate:Hide() end
         updateTiming(now())
-        heading:SetText(creating and "New Order" or (editing and "Edit Order" or
+        heading:SetText(basketIndex and "Basket Item" or creating and "New Order" or (editing and "Edit Order" or
             ((o.guild and "Guild " or (o.sample and "Sample " or "")).."#"..displayID(o.id).."   "..B.columns[o.stage])))
         if creating then info:SetText((net.data and "Shared with guild  •  " or "Local  •  ")..UnitName("player")) end
         priceLabel:SetText(editing and "Total reward" or "Reward")
@@ -3077,7 +3088,7 @@ local function orderDialog(w,data,refresh,examples,request)
             if editing then input:Show() else input:Hide() end
         end
         name:SetText(o and o.item or "")
-        displayNote(selected and selected.text or (editing and "" or "No comment"),editing)
+        displayNote(basketIndex and o and o.note or selected and selected.text or (editing and "" or "No comment"),editing)
         name:SetCursorPosition(0)
         limit=editing and 9999 or o.qty
         busy=true
@@ -3103,7 +3114,7 @@ local function orderDialog(w,data,refresh,examples,request)
             rebuild(o or {})
             supply:reset(o,creating)
             previewMerge()
-            primary:SetText(creating and "Create Order" or "Save")
+            primary:SetText(basketIndex and (o and "Save Item" or "Add Item") or creating and "Create Order" or "Save")
             primary:SetEnabled(true)
             secondary:Hide()
             edit:Hide()
@@ -3130,7 +3141,7 @@ local function orderDialog(w,data,refresh,examples,request)
         end
         arrangeActions()
     end
-    local function apply(first)
+    local function apply(first,toBasket)
         local o=current
         if editing then
             if o and (not net.valid(o) or not net.can(o,false)) then
@@ -3163,6 +3174,7 @@ local function orderDialog(w,data,refresh,examples,request)
             supply:update(match,amount)
             local draft=draftFor(match,amount)
             if match.sample then
+                if toBasket or basketIndex then warning:SetText("Demo recipes cannot be added to the basket.") return end
                 if o then warning:SetText("Use New Order to try a demo enchant.") return end
                 demoSerial=demoSerial+1
                 local id="Demo"..demoSerial
@@ -3193,6 +3205,16 @@ local function orderDialog(w,data,refresh,examples,request)
                 return
             end
             remember(match.id or match.spellID,item,match.icon,match.spellID)
+            if toBasket or basketIndex then
+                local rows=book.basket(data).rows
+                draft.merge=not not merge:GetChecked()
+                local i=basketIndex and basketIndex>0 and basketIndex or #rows+1
+                rows[i]=draft
+                mask:Hide()
+                if w.basket then w.basket:update(i) end
+                if not basketIndex then say("Added to basket: "..item.." ×"..amount.." ("..#rows..")") end
+                return
+            end
             if not o then
                 local target,merged=book.place(data,draft,merge:GetChecked())
                 mask:Hide()
@@ -3245,6 +3267,7 @@ local function orderDialog(w,data,refresh,examples,request)
         refresh(o)
     end
     primary=button(f,19,333,140,"",function() apply(true) end)
+    addToBasket=button(f,163,333,140,"Add to Basket",function() apply(true,true) end)
     secondary=button(f,162,333,135,"",function() apply(false) end)
     edit=button(f,300,333,68,"Edit",function() open(current,"edit") end)
     duplicate=button(f,360,66,100,"Duplicate",function() open(current,"copy") end)
@@ -3966,6 +3989,239 @@ function book.workshop(w,data,open,refresh)
     return page
 end
 
+-- Drafts contain scalar fields only. Each saved template owns its own rows.
+local function copyDrafts(rows)
+    local out={}
+    for i,row in ipairs(rows) do
+        out[i]={}
+        for k,v in pairs(row) do out[i][k]=v end
+    end
+    return out
+end
+
+function book.basketWindow(w,data,open,refresh)
+    local store=book.basket(data)
+    local page=CreateFrame("Frame",nil,w)
+    page:SetPoint("TOPLEFT",16,-54)
+    page:SetSize(815,484)
+    page:SetFrameLevel(w:GetFrameLevel()+12)
+    page:EnableMouse(true)
+    fill(page,.085,.062,.044,1)
+    parchment(page,2,.22)
+    local function label(x,y,width,title,font,align)
+        local l=textAt(page,font or "GameFontNormal",x,y,width,align)
+        l:SetText(title)
+        return l
+    end
+    strip(page,8,9,217,32,.15,.105,.065)
+    strip(page,236,9,570,32,.15,.105,.065)
+    strip(page,230,9,1,414,.54,.37,.15)
+    strip(page,8,430,798,1,.54,.37,.15)
+    label(18,18,195,"Templates")
+    local title=label(246,18,210,"Basket")
+    local reward=label(450,18,346,"",nil,"RIGHT")
+    local status=label(12,451,575,"","GameFontHighlightSmall")
+    local empty=label(246,155,550,"Use Add Item or Add to Basket in New Order.","GameFontHighlight","CENTER")
+    local noTemplates=label(13,89,205,"No saved templates","GameFontHighlightSmall","CENTER")
+    local name=CreateFrame("EditBox",nil,page,"InputBoxTemplate")
+    page.templateName=name
+    name:SetPoint("TOPLEFT",22,-309)
+    name:SetSize(190,24)
+    name:SetMaxLetters(32)
+    name:SetAutoFocus(false)
+    name:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+    name:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+    label(15,289,205,"Template name","GameFontNormalSmall")
+    local offset,start,selected,pending=0,0
+    local lines,templates={},{}
+    local publish,save,loadTemplate,remove,clear
+    local function notice(s)
+        status:SetText(s or (data==net.data and "Drafts are private. Publish All shares these orders with your guild." or
+            "Local mode. Publish All creates local orders only."))
+    end
+    local function confirm(action,message)
+        if pending==action then pending=nil return true end
+        pending=action
+        notice(message)
+    end
+    local function pager(x,y,width,change)
+        local prev=button(page,x,y,32,"<",function() change(-1) end)
+        local nextButton=button(page,x+width-32,y,32,">",function() change(1) end)
+        local count=label(x+34,y+6,width-68,"","GameFontHighlightSmall","CENTER")
+        return function(first,n,size)
+            prev:SetEnabled(first>0)
+            nextButton:SetEnabled(first+size<n)
+            count:SetText(n>0 and ((first+1).."–"..math.min(n,first+size).." / "..n) or "")
+        end
+    end
+    local templateRange=pager(13,251,207,function(d) start=start+6*d page:update() end)
+    local itemRange=pager(245,391,199,function(d) offset=offset+6*d page:update() end)
+    for i=1,6 do
+        local t=CreateFrame("Button",nil,page)
+        templates[i]=t
+        t:SetSize(217,33)
+        t:SetPoint("TOPLEFT",8,-43-(i-1)*34)
+        fill(t,.09,.06,.04,.6)
+        t.mark=fill(t,.86,.55,.12,.32,0,"BORDER")
+        fill(t,.86,.55,.12,.18,0,"HIGHLIGHT")
+        t.title=textAt(t,"GameFontHighlightSmall",7,10,201)
+        t:SetScript("OnClick",function()
+            selected=t.key
+            name:SetText(selected)
+            name:ClearFocus()
+            page:update()
+        end)
+        t:EnableMouseWheel(true)
+        t:SetScript("OnMouseWheel",function(_,d) start=start-d page:update() end)
+        local line=CreateFrame("Frame",nil,page)
+        lines[i]=line
+        line:SetSize(570,55)
+        line:SetPoint("TOPLEFT",236,-43-(i-1)*57)
+        fill(line,.09,.06,.04,i%2==1 and .72 or .34)
+        line.icon=inventorySlot(line,8,10,34)
+        line.title=textAt(line,"GameFontNormal",52,10,227)
+        line.info=textAt(line,"GameFontHighlightSmall",52,31,362)
+        line.reward=textAt(line,"GameFontHighlightSmall",277,11,139,"RIGHT")
+        line.edit=button(line,425,15,61,"Edit",function()
+            name:ClearFocus()
+            pending=nil
+            open(store.rows[line.index],"basket",line.index)
+        end)
+        line.remove=button(line,488,15,78,"Remove",function()
+            table.remove(store.rows,line.index)
+            page:update()
+        end)
+        line:EnableMouseWheel(true)
+        line:SetScript("OnMouseWheel",function(_,d) offset=offset-d page:update() end)
+    end
+    save=button(page,12,342,209,"Save Template",function()
+        local key=(name:GetText() or ""):match("^%s*(.-)%s*$")
+        if key=="" or key:find("[|%c]") then notice("Enter a plain template name.") return end
+        if #store.rows==0 then return end
+        if store.templates[key] and not confirm("save"..key,"Click Save Template again to replace the saved list.") then return end
+        store.templates[key]=copyDrafts(store.rows)
+        selected=key
+        name:ClearFocus()
+        page:update(nil,true)
+        notice("Saved template: "..key)
+    end)
+    loadTemplate=button(page,12,378,101,"Load",function()
+        if not selected then return end
+        if #store.rows>0 and not confirm("load","Click Load again to replace the current basket.") then return end
+        store.rows=copyDrafts(store.templates[selected])
+        page:update(1)
+    end)
+    remove=button(page,119,378,102,"Delete",function()
+        if not selected or not confirm("delete","Click Delete again to remove the selected template.") then return end
+        store.templates[selected]=nil
+        selected=nil
+        name:SetText("")
+        page:update()
+    end)
+    button(page,470,391,155,"+ Add Item",function()
+        name:ClearFocus()
+        pending=nil
+        open(nil,"basket",0)
+    end)
+    clear=button(page,635,391,163,"Clear Basket",function()
+        if not confirm("clear","Click Clear Basket again to remove all draft items.") then return end
+        store.rows={}
+        page:update()
+    end)
+    -- B5 has 150 queue slots for order events and their verification packets.
+    local function batchSize(n)
+        return data==net.data and math.min(n,75) or n
+    end
+    publish=button(page,603,443,196,"Publish All",function()
+        local rows=store.rows
+        if #rows==0 then return end
+        local count=batchSize(#rows)
+        if not net.canPostBatch(data,count) then
+            notice("Sync busy or guild changed. Try again shortly.")
+            return
+        end
+        -- Validate the whole list before committing the first row.
+        for i,r in ipairs(rows) do
+            if r.guild and (not officerAccess() or r.guildName~=GetGuildInfo("player")) then
+                page:update(i)
+                notice("Item "..i.." requires officer access in the original guild.")
+                return
+            end
+            if r.itemID then
+                local _,_,_,allowed=itemDetails(r.itemID)
+                if allowed==false or (allowed==nil and not readItem(r.itemID)) then
+                    page:update(i)
+                    notice("Item "..i.." is unavailable. Check its item data before publishing.")
+                    return
+                end
+            end
+        end
+        for i=1,count do
+            local draft=rows[1]
+            local merge=draft.merge
+            draft.merge=nil
+            draft.customer=UnitName("player")
+            book.place(data,draft,merge)
+            table.remove(rows,1)
+        end
+        refresh()
+        page:update(1)
+        notice("Published "..count.." basket entries. Remaining drafts: "..#rows..".")
+    end)
+    function page:update(index,focusTemplate)
+        pending=nil
+        notice()
+        local keys={}
+        for key in pairs(store.templates) do keys[#keys+1]=key end
+        table.sort(keys)
+        if focusTemplate then
+            for i,k in ipairs(keys) do if k==selected then start=i-1 break end end
+        end
+        start=math.max(0,math.min(start,#keys-6))
+        templateRange(start,#keys,6)
+        if #keys==0 then noTemplates:Show() else noTemplates:Hide() end
+        for i,t in ipairs(templates) do
+            t.key=keys[start+i]
+            if t.key then
+                t.title:SetText(t.key.." ("..#store.templates[t.key]..")")
+                if t.key==selected then t.mark:Show() else t.mark:Hide() end
+                t:Show()
+            else t:Hide() end
+        end
+        loadTemplate:SetEnabled(selected~=nil)
+        remove:SetEnabled(selected~=nil)
+        local n,total=#store.rows,0
+        for _,r in ipairs(store.rows) do total=total+r.reward end
+        title:SetText("Basket ("..n..")")
+        reward:SetText("Total reward   "..money(total))
+        if index then offset=math.floor((index-1)/6)*6 end
+        offset=math.max(0,math.min(offset,n-6))
+        itemRange(offset,n,6)
+        if n==0 then empty:Show() else empty:Hide() end
+        for i,line in ipairs(lines) do
+            line.index=offset+i
+            local r=store.rows[line.index]
+            if r then
+                line.icon:SetTexture(orderIcon(r))
+                line.title:SetText("×"..r.qty.."  "..r.item)
+                line.info:SetText((r.guild and "|cffffd100Guild|r" or "Personal")..
+                    (r.partial and "  •  Partial" or "  •  Full only")..(r.merge and "  •  Merge" or "  •  Separate")..
+                    (r.supply and ("  •  "..r.supply:match("^Materials (%a+)")) or "")..(r.note~="" and "  •  Note" or ""))
+                line.reward:SetText(r.reward>0 and money(r.reward) or "—")
+                line:Show()
+            else line:Hide() end
+        end
+        clear:SetEnabled(n>0)
+        save:SetEnabled(n>0)
+        publish:SetText(n>batchSize(n) and ("Publish first "..batchSize(n)) or "Publish All")
+        publish:SetEnabled(n>0)
+    end
+    page:Hide()
+    page:SetScript("OnShow",function() page:update() end)
+    page:SetScript("OnHide",function() name:ClearFocus() end)
+    return page
+end
+
 function alerts.settings(w)
     local page=CreateFrame("Frame",nil,w)
     page:SetPoint("TOPLEFT",16,-54)
@@ -4085,6 +4341,7 @@ local function sideTabs(w,navigate)
         {"Catalog","INV_Misc_Book_09"},
         {"Craftsmen","Trade_BlackSmithing"},
         {"Workshop","INV_Hammer_20"},
+        {"Basket","INV_Misc_Bag_10"},
         {"Settings","INV_Misc_Gear_01"},
     }) do
         local label=spec[1]
@@ -4466,7 +4723,12 @@ local function createBoard()
         if dragging or mask:IsShown() or quantityMask:IsShown() then return end
         if settings then settings:Hide() end
         if workshop then workshop:Hide() end
-        if label=="Workshop" then
+        if w.basket then w.basket:Hide() end
+        if label=="Basket" then
+            if browser then browser:Hide() end
+            if not w.basket then w.basket=book.basketWindow(w,data,open,refresh) end
+            w.basket:Show()
+        elseif label=="Workshop" then
             if browser then browser:Hide() end
             if not workshop then
                 workshop=book.workshop(w,data,open,refresh)
@@ -4555,6 +4817,7 @@ local function createBoard()
     end)
     w:SetScript("OnShow",function() alerts.clear() fit() tick() end)
     w:SetScript("OnHide",function()
+        if w.basket then w.basket:Hide() end
         if workshop then workshop:Hide() end
         if settings then settings:Hide() end
         w.highlightTab("Orders")

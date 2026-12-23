@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.5.1** shares new orders and comments automatically over GUILD.
+Version **0.6.0** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## B5 diagnostics
@@ -21,6 +21,25 @@ Download **CraftsmensTerrace.zip** from [Releases](https://github.com/Kilaroniku
 Extract directly into `_forever_/Interface/AddOns/`. The ZIP includes the
 `CraftsmensTerrace` folder. Skip GitHub's automatic source archives.
 Restart WoW after first installation. For updates, replace the files and use `/reload`.
+
+## Basket and templates
+
+Choose **Add to Basket** in New Order, or open the bag tab and click
+**+ Add Item**. Drafts and named templates are stored separately for each
+character and guild. Local mode has its own basket. Demo orders stay out
+of the basket.
+
+**Edit** reopens the order form. Changing quantity keeps the total reward
+for that row. **Save Template** stores a copy, including comments, material
+terms, guild priority and merge choices. Select a template and click
+**Load** to reuse it. Replacing a nonempty basket, overwriting a template,
+deleting a template and clearing the basket require a second click.
+
+**Publish All** posts the list immediately. The addon rechecks guild
+permissions before posting. Compatible Open orders can merge. Templates
+remain available after publication. For lists over 75 entries, the guild
+button shows **Publish first 75** and keeps the rest in the basket for the
+next batch. B5 delivers individual orders as its queue drains.
 
 ## Workshop
 

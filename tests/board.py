@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.5.1','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.6.0','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.5.1','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.6.0','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.5.1'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.6.0'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
 b.cmd('users')
-assert 'Alice-Forever  v0.5.1 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.6.0 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.5.1' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.6.0' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -1041,6 +1041,110 @@ for m in helper.globals().out.values(): deliver(quiet.globals(),m,"Helper")
 quiet.execute('assert(slots[13].order.qty==4 and countNotice("Helper marked ready")==0)')
 print("Muted customer action and late direct event update the board silently passed")
 
+basket_ui="""
+function myBasket()
+    local _,b=next(CraftsmensTerraceDB.baskets)
+    return b
+end
+function basketForm(q,n)
+    fields[1]:SetText("Healing Potion")
+    fields[2]:SetText(tostring(q))
+    fields[3]:SetText(n)
+    fields[4]:SetText("1")
+end
+function selectRow(i)
+    for _,e in ipairs(elements) do
+        if e.index==i and e.edit and e.visible then return e end
+    end
+    error("missing basket row")
+end
+function pickTemplate(key)
+    for _,e in ipairs(elements) do
+        if e.key==key and e.visible and e.OnClick then e:OnClick(); return end
+    end
+    error("missing template")
+end
+"""
+cart=guild_client("Shopper")
+cart.execute(basket_ui+"""
+buttons["+ New Order"]:OnClick(); basketForm(5,"First")
+buttons["Add to Basket"]:OnClick()
+board.sideTabs.Basket:OnClick()
+assert(board.basket.visible and #myBasket().rows==1 and #ledger().orders==0)
+buttons["+ Add Item"]:OnClick(); basketForm(5,"Second")
+buttons["Add Item"]:OnClick()
+assert(#myBasket().rows==2)
+board.basket.templateName:SetText("Raid")
+buttons["Save Template"]:OnClick()
+selectRow(1).edit:OnClick()
+assert(fields[2].text=="5" and fields[3].text=="First" and fields[4].text=="1")
+fields[2]:SetText("10"); buttons["Save Item"]:OnClick()
+assert(myBasket().rows[1].qty==10 and myBasket().rows[1].reward==10000)
+assert(myBasket().templates.Raid[1].qty==5)
+selectRow(2).remove:OnClick()
+assert(#myBasket().rows==1 and #ledger().orders==0)
+""")
+saved_cart=snapshot(cart.globals().CraftsmensTerraceDB)
+cart=guild_client("Shopper",saved_cart)
+observer=guild_client("CartReader")
+cart.execute(basket_ui+"""
+board.sideTabs.Basket:OnClick()
+assert(#myBasket().rows==1 and myBasket().rows[1].qty==10)
+pickTemplate("Raid")
+buttons.Load:OnClick(); assert(#myBasket().rows==1)
+buttons.Load:OnClick(); assert(#myBasket().rows==2)
+buttons["Publish All"]:OnClick()
+assert(#myBasket().rows==0 and #myBasket().templates.Raid==2 and #ledger().orders==1)
+buttons["Publish All"]:OnClick()
+assert(ledger().orders[1].qty==10)
+""")
+pump([cart,observer],60)
+for vm in (cart,observer):
+    vm.execute("""
+    local o=ledger().orders[1]
+    assert(#ledger().orders==1 and o.qty==10 and o.reward==20000)
+    assert(#ledger().comments[o.root]==2)
+    """)
+print("Basket edits, reward, removal, template isolation, reload and B5 merged publication passed")
+cart.execute("""
+buttons.Load:OnClick()
+buttons.Delete:OnClick(); buttons.Delete:OnClick(); assert(not myBasket().templates.Raid)
+buttons["Clear Basket"]:OnClick(); buttons["Clear Basket"]:OnClick()
+function IsGuildOfficer() return true end
+for i=1,2 do
+    buttons["+ Add Item"]:OnClick(); basketForm(5,"Draft")
+    CraftsmensTerraceGuildOrder:SetChecked(i==2)
+    buttons["Add Item"]:OnClick()
+end
+function IsGuildOfficer() return false end
+buttons["Publish All"]:OnClick()
+assert(#myBasket().rows==2 and #ledger().orders==1 and ledger().orders[1].qty==10)
+guild="Other"; fire(nil,"PLAYER_GUILD_UPDATE"); cmd("")
+local other=CraftsmensTerraceBoard2
+other.sideTabs.Basket:OnClick()
+assert(not buttons["Publish All"].enabled)
+""")
+print("Basket template deletion, permission loss, batch preflight and guild isolation passed")
+bulk=guild_client("Bulk")
+bulk.execute(basket_ui+"""
+settle()
+buttons["+ New Order"]:OnClick(); basketForm(1,"Batch")
+buttons["Add to Basket"]:OnClick()
+local rows=myBasket().rows
+rows[1].merge=false
+for i=2,76 do
+    rows[i]={}
+    for k,v in pairs(rows[1]) do rows[i][k]=v end
+end
+board.sideTabs.Basket:OnClick()
+buttons["Publish first 75"]:OnClick()
+assert(#ledger().orders==75 and #rows==1)
+for i=1,180 do step(.25) end
+buttons["Publish All"]:OnClick()
+assert(#ledger().orders==76 and #rows==0)
+""")
+print("Large guild basket keeps unpublished drafts for the next batch passed")
+
 customer=guild_client('Daelus',dict(localBoards={'Player-123-Daelus':dict(serial=1,orders=[fake])}))
 worker=guild_client('Sarinn',closed=True)
 rival=guild_client('Arthur')
@@ -1214,7 +1318,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.5.1","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.6.0","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1687,8 +1791,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.5.1","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.5.1","0.9.1")+":5","Future")
+deliver(g,"R"+q[1:].replace("0.6.0","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.6.0","0.9.1")+":5","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1726,7 +1830,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.5.1","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.6.0","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')

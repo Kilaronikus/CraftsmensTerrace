@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.5.1 | Forever 16001
+Craftsmen's Terrace 0.6.0 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -120,6 +120,11 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.6.0 - Basket (bag tab) and reusable templates.
+Add to Basket saves a private draft. Edit keeps the total reward per row.
+Save Template creates a copy. Load replaces the basket after confirmation.
+Publish All posts immediately. Guild batches are limited to 75 entries.
+Drafts and templates are saved per character and guild.
 Changelog 0.5.1 - Workshop (hammer tab) lists your jobs and materials.
 Need covers your share of In Progress jobs. Missing subtracts bags and
 active incoming personal requests. Ready jobs and samples are excluded.

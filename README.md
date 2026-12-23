@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.4.5** shares new orders and comments automatically over GUILD.
+Version **0.4.5a** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## B5 diagnostics
@@ -23,6 +23,13 @@ Extract directly into `_forever_/Interface/AddOns/`. The ZIP includes the
 Restart WoW after first installation. For updates, replace the files and use `/reload`.
 
 ## Direct enchants
+
+For a local trial, click **Show Samples**, open **Catalog**, clear
+**Known craftsmen only** and select **Enchanting [Demo]**. You can also
+pick a search result ending in **[Demo]** in **New Order**. Only entries
+marked **[Demo]** are simulations. Real orders still sync normally.
+Sample recipes use Classic reagent counts and disappear with **Hide Samples**.
+Sample orders reset on reload.
 
 Open Enchanting to share learned recipes. Select a direct enchant in
 **Catalog** or **New Order**. If two spells have the same name, choose

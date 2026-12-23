@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.4.5 | Forever 16001
+Craftsmen's Terrace 0.4.5a | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -114,6 +114,9 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.4.5a - local enchant trials. Click Show Samples and open Catalog.
+Clear Known craftsmen only and select Enchanting [Demo]. Orders created
+from [Demo] entries reset on reload. Ordinary orders still sync.
 Changelog 0.4.5 - direct enchant orders by spell ID.
 Open Enchanting to scan. Choose an enchant in Catalog or New Order.
 One application is one cast. Materials scale with the selected quantity.

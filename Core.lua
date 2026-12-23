@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.4.5"
+local prefix, version = "CTerrace01", "0.4.5a"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -265,6 +265,14 @@ local function duration(seconds)
         string.format("%02d:%02d:%02d", math.floor(seconds/3600)%24, math.floor(seconds/60)%60, seconds%60)
 end
 
+-- Classic examples live outside SavedVariables and the guild directory.
+B.enchants={
+    {spellID=20034,title="Enchant Weapon - Crusader",materials={[14344]=4,[12811]=2}},
+    {spellID=13898,title="Enchant Weapon - Fiery Weapon",materials={[11177]=4,[7078]=1}},
+    {spellID=13890,title="Enchant Boots - Minor Speed",materials={[11177]=1,[7909]=1,[11174]=1}},
+}
+B.demoMats={[14344]="Large Brilliant Shard",[12811]="Righteous Orb",[11177]="Small Radiant Shard",
+    [7078]="Essence of Fire",[7909]="Aquamarine",[11174]="Lesser Nether Essence"}
 -- The sample board is rebuilt on reload. Never insert its rows into localBoards.
 local function samples(epoch)
     local rows = {}
@@ -290,6 +298,11 @@ local function samples(epoch)
     add(2,"0126","Linen Bag","INV_Misc_Bag_01",6,"Thrall",7212,"Arthur")
     add(3,"0127-2","Iron Bar","INV_Ingot_Iron",200,"Arthur",5055,"Jaina",nil,true)
     add(3,"0125","Mana Potion","INV_Potion_72",10,"Jaina",8432,"Uther")
+    for stage,e in ipairs(B.enchants) do
+        add(stage,"014"..stage,e.title,"Trade_Engraving",stage==1 and 2 or 1,
+            "Jaina",120*stage,stage>1 and "Uther" or nil)
+        rows[#rows].spellID=e.spellID
+    end
     return rows
 end
 
@@ -375,6 +388,10 @@ local function orderIcon(o)
     end
     return "Interface\\Icons\\INV_Misc_Note_01"
 end
+function B.demoEntry(e)
+    return {title=e.title.." [Demo]",spellID=e.spellID,sample=true,
+        icon=orderIcon({spellID=e.spellID,icon="Interface\\Icons\\Trade_Engraving"})}
+end
 -- Local sandbox: the same character can play both roles until guild sync arrives.
 local function localOrders()
     local key = UnitGUID("player")
@@ -402,6 +419,9 @@ local function addComment(data,root,text,qty,at)
     list[#list+1]={text=text,qty=qty,at=at}
 end
 local function commentsFor(data,o)
+    if o and o.sample and o.note and o.note~="" then
+        return {{text=o.note,at=o.posted,qty=o.qty}}
+    end
     if o and not o.sample then return data.comments[o.root] end
 end
 -- Keep stage 5 for compatibility with previously archived records.
@@ -849,7 +869,16 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
         if seed then picked=seed.spellID and catalog["s"..seed.spellID] or nil end
         menu:Hide()
         index,keys,byTitle={},{},{}
-        for _,o in ipairs(examples) do add(o.item,o.icon) end
+        for _,o in ipairs(examples) do if not o.spellID then add(o.item,o.icon) end end
+        if not db.preview.hidden then
+            for _,e in ipairs(B.enchants) do
+                local entry=B.demoEntry(e)
+                entry.profession="Demo"
+                local key=entry.title:lower()
+                keys[#keys+1]=key
+                index[key],byTitle[key]=entry,entry
+            end
+        end
         for _,o in ipairs(data.orders) do
             if (data~=net.data or net.owns(o)) and type(o.spellID)=="number" and o.spellID>0 then
                 add(o.item,o.icon,nil,o.spellID)
@@ -2474,7 +2503,7 @@ function book.supplyPanel(mask,f,changed)
     local controls,viewing
     local function matName(row)
         local e=catalog["i"..row.item]
-        return e and e.title or "Item #"..row.item
+        return e and e.title or (plan.sample and B.demoMats[row.item]) or "Item #"..row.item
     end
     local function share(row)
         if plan.mode=="Customer" then return row.total end
@@ -2520,10 +2549,10 @@ function book.supplyPanel(mask,f,changed)
             slot.row=row
             if row then
                 local mat=catalog["i"..row.item]
-                slot.icon:SetTexture(mat and mat.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+                slot.icon:SetTexture(mat and mat.icon or (plan.sample and query((C_Item and C_Item.GetItemIconByID) or GetItemIcon,row.item)) or "Interface\\Icons\\INV_Misc_QuestionMark")
                 local n=share(row)
                 local total=crafts and crafts*row.total
-                slot.label:SetText((total and ("×"..total.."  ") or "")..(mat and mat.title or "Item #"..row.item))
+                slot.label:SetText((total and ("×"..total.."  ") or "")..matName(row))
                 local detail="Need "..(total or "?")
                 if total then
                     local customer=n and crafts*n or 0
@@ -2597,6 +2626,7 @@ function book.supplyPanel(mask,f,changed)
         if self:IsShown() and plan then paint() end
     end
     function panel:reset(o,creating,reading)
+        self.demo=not creating and o and o.sample and o.spellID
         key,plan,offset=nil,nil,0
         preferred=o and o.recipeID
         editable=creating
@@ -2607,6 +2637,7 @@ function book.supplyPanel(mask,f,changed)
         local saved=o and book.unpackSupply(o.supply)
         if saved and (o.itemID or o.spellID) then
             plan=saved
+            plan.sample=o.sample
             key=o.itemID and "i"..o.itemID or "s"..o.spellID
         end
     end
@@ -2614,11 +2645,23 @@ function book.supplyPanel(mask,f,changed)
         qty=n and n>=1 and n<=9999 and n%1==0 and n or nil
         local item=entry and (entry.id or entry.itemID)
         local spell=entry and entry.spellID
+        local demo=spell and (entry.sample or self.demo)
         local nextKey=item and "i"..item or spell and "s"..spell
+        if demo and not self.demo then nextKey="demo"..nextKey end
         self.hasItem=entry~=nil
         if key~=nextKey or (revisionAt~=book.change and (not plan or plan.mode=="Negotiable")) then
             key,revisionAt,plan,offset=nextKey,book.change,nil,0
-            if key then
+            if demo then
+                for _,e in ipairs(B.enchants) do
+                    if e.spellID==spell then
+                        plan={mode="Negotiable",id=spell,low=1,high=1,sample=true,rows={}}
+                        for mat,count in pairs(e.materials) do
+                            plan.rows[#plan.rows+1]={item=mat,total=count,mine=0}
+                        end
+                        table.sort(plan.rows,function(a,b) return a.item<b.item end)
+                    end
+                end
+            elseif key then
                 local best,stamp
                 for _,t in pairs(book.directory()) do
                     for id,r in pairs(t.recipes) do
@@ -2742,7 +2785,8 @@ local function orderDialog(w,data,refresh,examples,request)
     local nextPage=button(f,430,170,32,">",function() turn(1) end)
     local slider=quantitySlider(f,center-72,148,144)
     local limit,busy=9999,false
-    local previewMerge,seenRecipes,seenCatalog
+    local previewMerge,seenRecipes,seenCatalog,demoChoice
+    local demoSerial=0
     local supply=book.supplyPanel(mask,f,function() previewMerge() end)
     f.supply=supply
     local function setAmount(n,source)
@@ -2798,6 +2842,16 @@ local function orderDialog(w,data,refresh,examples,request)
         supply:update(match,tonumber(qty:GetText()))
         seenRecipes,seenCatalog=book.change,revision
         icon:SetTexture(match and match.icon or "Interface\\Icons\\INV_Misc_Note_01")
+        demoChoice=match and match.sample
+        if not current then
+            info:SetText(demoChoice and "Demo only  •  Resets on reload" or
+                ((net.data and "Shared with guild  •  " or "Local  •  ")..UnitName("player")))
+            if demoChoice then merge:Hide() priority:Hide() else merge:Show() end
+        end
+        if demoChoice then
+            warning:SetText(current and "Use New Order to try a demo enchant." or "Demo only. Nothing will be sent to the guild.")
+            return
+        end
         if current then warning:SetText("") return end
         local n=tonumber(qty:GetText())
         local target
@@ -2816,7 +2870,7 @@ local function orderDialog(w,data,refresh,examples,request)
         if editing and not current and not menu:IsShown() and
             (seenRecipes~=book.change or seenCatalog~=revision) then previewMerge() end
         supply:refreshBags()
-        if editing and officerAccess() then priority:Show() else priority:Hide() end
+        if editing and not demoChoice and officerAccess() then priority:Show() else priority:Hide() end
         if current and not editing then showComment(stamp) end
         if current then
             local o=current
@@ -2967,6 +3021,19 @@ local function orderDialog(w,data,refresh,examples,request)
             end
             supply:update(match,amount)
             local draft=draftFor(match,amount)
+            if match.sample then
+                if o then warning:SetText("Use New Order to try a demo enchant.") return end
+                demoSerial=demoSerial+1
+                local id="Demo"..demoSerial
+                draft.id,draft.root,draft.stage,draft.posted,draft.sample=id,id,1,now(),true
+                draft.item=draft.item:gsub(" %[Demo%]$","")
+                draft.guild,draft.guildName=nil,nil
+                table.insert(examples,1,draft)
+                if data.mine then say("Turn off My Orders to see sample cards.") end
+                mask:Hide()
+                refresh(draft)
+                return
+            end
             if draft.supply and not book.unpackSupply(draft.supply) then
                 warning:SetText("Recipe too large. Choose Negotiable.")
                 return
@@ -3349,7 +3416,7 @@ function book.window(w,open,mode,highlightTab)
                 local mats={}
                 for id,n in pairs(r.materials) do
                     local mat=catalog["i"..id]
-                    local line=mat and itemRow(mat) or {id=id,label="Item #"..id}
+                    local line=mat and itemRow(mat) or {id=id,label=(e.sample and B.demoMats[id]) or "Item #"..id}
                     local count=query((C_Item and C_Item.GetItemCount) or GetItemCount,id,false)
                     local color=count and (count>=n and "77ff88" or "ff7777") or "cccccc"
                     line.right="|cff"..color..(count or "?").." / "..n.."|r"
@@ -3411,6 +3478,18 @@ function book.window(w,open,mode,highlightTab)
             end
         end
         if mode=="Catalog" and not available:GetChecked() then
+            if not db.preview.hidden then
+                local label="Enchanting [Demo]"
+                addFilter(label,label)
+                if filter=="*" or filter==label then
+                    for _,e in ipairs(B.enchants) do
+                        local entry=B.demoEntry(e)
+                        local k="demo"..e.spellID
+                        recipes[k]={item=entry,key=k,label=entry.title,icon=entry.icon,people={},include=true,
+                            trade=label,recipeID=e.spellID,recipe={low=1,high=1,materials=e.materials}}
+                    end
+                end
+            end
             for k,e in pairs(catalog) do
                 if not covered[k] and (e.orderable or e.spellID) then
                     local source=gatheredBy[e.id]

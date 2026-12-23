@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.4.2"
+local prefix, version = "CTerrace01", "0.4.5"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -347,7 +347,25 @@ local function inventorySlot(parent,x,y,size)
     rim:SetTexture("Interface\\Buttons\\UI-Quickslot2")
     return icon
 end
+local function spellInfo(key)
+    if C_Spell and C_Spell.GetSpellInfo then
+        local ok,s=pcall(C_Spell.GetSpellInfo,key)
+        if ok and s and s.name then return s.name,s.iconID,s.spellID end
+    end
+    if GetSpellInfo then
+        local ok,name,_,icon,_,_,_,id=pcall(GetSpellInfo,key)
+        if ok then return name,icon,id end
+    end
+end
+function B.action(o)
+    if o.spellID and o.stage==3 then return "Confirm Enchant" end
+    return B.actions[o.stage]
+end
 local function orderIcon(o)
+    if o.spellID then
+        local _,icon=spellInfo(o.spellID)
+        if icon and icon~=0 then return icon end
+    end
     local icon=o.icon
     if icon and icon~=0 and icon~="" then return icon end
     local lookup=(C_Item and C_Item.GetItemIconByID) or GetItemIcon
@@ -459,10 +477,10 @@ local function clientEntry(text)
         if not allowed then return nil,blockedItem end
         return {title=title,id=id,icon=icon}
     end
-    if text:lower():match("^enchant .+ %- .+") and C_Spell and C_Spell.GetSpellInfo then
-        local ok,spell=pcall(C_Spell.GetSpellInfo,text)
-        if ok and spell and spell.spellID and spell.name and spell.name:lower()==text:lower() then
-            return {title=spell.name,spellID=spell.spellID,icon=spell.iconID}
+    if text:lower():match("^enchant .+ %- .+") then
+        local name,texture,id=spellInfo(text)
+        if name and name:lower()==text:lower() and type(id)=="number" and id>0 then
+            return {title=name,spellID=id,icon=texture}
         end
     end
 end
@@ -581,12 +599,46 @@ local function scanBags(bank)
         for bag=0,last do scan(bag) end
     end
 end
-local book={change=0}
+local book={change=0,waitingSpells={}}
+function book.enchant(id,label,title,texture)
+    local name,icon=spellInfo(id)
+    local e=catalog["s"..id]
+    name=title or name or (e and e.title)
+    if name then
+        addProfession(remember(id,name,texture or icon,true),"createdBy",label)
+        book.waitingSpells[id]=nil
+    elseif not book.waitingSpells[id] and C_Spell and C_Spell.RequestLoadSpellData then
+        book.waitingSpells[id]=label
+        query(C_Spell.RequestLoadSpellData,id)
+    end
+end
 function book.directory()
     local key=net.data and net.tag or ("local:"..tostring(UnitGUID("player")))
     db.directories=db.directories or {}
     db.directories[key]=db.directories[key] or {}
     return db.directories[key]
+end
+-- A snapshot can survive logout even if its local spell data did not load.
+-- Resolve missing names without modifying the snapshot or its B5 hash.
+function book.restoreEnchants()
+    local directory=book.directory()
+    local todo,seen={},{}
+    for _,trade in pairs(directory) do
+        for id,r in pairs(trade.recipes) do
+            if r.output==0 and not catalog["s"..id] and not seen[id] then
+                todo[#todo+1]=id
+                seen[id]=trade.label
+            end
+        end
+    end
+    local pos=1
+    local function batch()
+        if directory~=book.directory() then return end
+        for i=pos,math.min(pos+19,#todo) do book.enchant(todo[i],seen[todo[i]]) end
+        pos=pos+20
+        if pos<=#todo then C_Timer.After(.1,batch) end
+    end
+    if #todo>0 then C_Timer.After(.1,batch) end
 end
 local function scanClassic()
     if not GetTradeSkillLine or not GetNumTradeSkills or not GetTradeSkillInfo then return end
@@ -600,7 +652,7 @@ local function scanClassic()
             local link=query(GetTradeSkillItemLink,i) or ""
             local spell=query(GetTradeSkillRecipeLink,i) or ""
             local item=tonumber(link:match("item:(%d+)"))
-            local id=tonumber(spell:match("enchant:(%d+)") or spell:match("spell:(%d+)") or link:match("enchant:(%d+)"))
+            local id=tonumber(spell:match("enchant:(%d+)") or spell:match("spell:(%d+)") or link:match("enchant:(%d+)") or link:match("spell:(%d+)"))
             if not id and item then id=100000000+item end
             if id then
                 local low,high
@@ -612,6 +664,7 @@ local function scanClassic()
                     slots[j]={quantityRequired=amount,reagents={{itemID=tonumber(r:match("item:(%d+)"))}}}
                 end
                 rows[id]={name=title,learned=true,icon=query(GetTradeSkillIcon,i),
+                    direct=link:match("enchant:%d+")~=nil or (name=="Enchanting" and link:match("spell:%d+")~=nil),
                     schematic={outputItemID=item,quantityMin=low,quantityMax=high,reagentSlotSchematics=slots}}
                 ids[#ids+1]=id
             end
@@ -632,8 +685,35 @@ local function recipeData(spec,output)
     end
     return r
 end
+-- Some Classic clients expose direct enchants in the separate Craft window.
+-- Ignore other craft lists (e.g. pet training) and tangible item outputs.
+function book.scanCraft()
+    local rows,ids={},{}
+    for i=1,query(GetNumCrafts) or 0 do
+        local title,_,kind=GetCraftInfo(i)
+        local link=query(GetCraftItemLink,i) or ""
+        local recipe=query(GetCraftRecipeLink,i) or link
+        if title and kind~="header" and kind~="subheader" and not link:find("item:",1,true)
+            and (title:match("^Enchant .+ %- .+") or link:match("enchant:%d+")) then
+            local id=tonumber(recipe:match("enchant:(%d+)") or recipe:match("spell:(%d+)"))
+            if not id then id=select(3,spellInfo(title)) end
+            if id and not rows[id] then
+                local slots={}
+                for j=1,query(GetCraftNumReagents,i) or 0 do
+                    local reagent=query(GetCraftReagentItemLink,i,j) or ""
+                    local _,_,amount=GetCraftReagentInfo(i,j)
+                    slots[j]={quantityRequired=amount,reagents={{itemID=tonumber(reagent:match("item:(%d+)"))}}}
+                end
+                rows[id]={name=title,learned=true,direct=true,icon=query(GetCraftIcon,i),
+                    schematic={reagentSlotSchematics=slots}}
+                ids[#ids+1]=id
+            end
+        end
+    end
+    return ids,{name="Enchanting"},rows
+end
 local scanRound=0
-local function queueRecipes()
+local function queueRecipes(craft)
     scanRound=scanRound+1
     local round=scanRound
     local api=C_TradeSkillUI or {}
@@ -646,7 +726,11 @@ local function queueRecipes()
         if not full then ids=query(api.GetFilteredRecipeIDs) end
         local profession=query(api.GetBaseProfessionInfo) or query(api.GetChildProfessionInfo)
         local classic
-        if type(ids)~="table" or #ids==0 then
+        if craft then
+            local ok,list,info,rows=pcall(book.scanCraft)
+            if not ok or not list or #list==0 then return end
+            ids,profession,classic,full=list,info,rows,false
+        elseif type(ids)~="table" or #ids==0 then
             local ok,list,info,rows=pcall(scanClassic)
             if ok and list then ids,profession,classic=list,info,rows end
         end
@@ -672,13 +756,13 @@ local function queueRecipes()
                 if recipe then
                     local spec=recipe.schematic or query(api.GetRecipeSchematic,id,false)
                     local output=spec and spec.outputItemID or recipe.outputItemID
-                    local enchant=recipe.name and (recipe.name:match("^Enchant .+ %- .+") or
+                    local enchant=recipe.direct or (recipe.name and recipe.name:match("^Enchant .+ %- .+")) or
                         (Enum and Enum.TradeskillRecipeType and recipe.recipeType and
-                            recipe.recipeType==Enum.TradeskillRecipeType.Enchant))
+                            recipe.recipeType==Enum.TradeskillRecipeType.Enchant)
                     if output and output>0 then
                         readItem(output,"createdBy",label)
                     elseif enchant then
-                        addProfession(remember(id,recipe.name,recipe.icon,true),"createdBy",label)
+                        book.enchant(id,label,recipe.name,recipe.icon or recipe.iconID)
                     end
                     for _,slot in ipairs(spec and spec.reagentSlotSchematics or {}) do
                         for _,r in ipairs(slot.reagents or {}) do readItem(r.itemID,"usedBy",label) end
@@ -688,6 +772,7 @@ local function queueRecipes()
                         if not recipe.learned then removed[id]=true
                         elseif (output and output>0) or enchant then
                             found[id]=recipeData(spec,output)
+                            if found[id].output==0 then found[id].low,found[id].high=1,1 end
                             if not spec then found[id].partial=true full=false end
                         else full=false end
                     else full=false end
@@ -745,18 +830,25 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
     fill(menu,.6,.43,.19,1)
     fill(menu,.075,.055,.035,1,1,"BORDER")
     local options,index,keys={}, {}, {}
-    local indexed
+    local indexed,picked,byTitle
     local function add(title,icon,id,spellID,profession)
         if not title or title=="" or title:find("|",1,true) then return end
-        local key=title:lower()
+        local label=title:lower()
+        local key=label..(spellID and ("#"..spellID) or "")
         if not index[key] then keys[#keys+1]=key end
         if not index[key] or id or spellID then
             index[key]={title=title,icon=icon,id=id,spellID=spellID,profession=profession}
+            local prev=byTitle[label]
+            if prev==false or (prev and (prev.id or prev.spellID) and
+                (prev.id~=id or prev.spellID~=spellID)) then
+                byTitle[label]=false
+            else byTitle[label]=index[key] end
         end
     end
-    local function rebuild()
+    local function rebuild(seed)
+        if seed then picked=seed.spellID and catalog["s"..seed.spellID] or nil end
         menu:Hide()
-        index,keys={},{}
+        index,keys,byTitle={},{},{}
         for _,o in ipairs(examples) do add(o.item,o.icon) end
         for _,o in ipairs(data.orders) do
             if (data~=net.data or net.owns(o)) and type(o.spellID)=="number" and o.spellID>0 then
@@ -771,6 +863,7 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
         indexed=revision
     end
     local function choose(entry)
+        picked=entry
         name:SetText(entry.title)
         menu:Hide()
         qty:SetFocus()
@@ -802,6 +895,7 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
                 b.icon:SetTexture(e.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
                 b.label:SetText(e.title)
                 local profession=e.profession
+                if e.spellID and byTitle[e.title:lower()]==false then profession="Spell #"..e.spellID end
                 b.trade:SetText(profession or "")
                 b.label:SetWidth(profession and (318-math.min(212,math.ceil(b.trade:GetStringWidth()))) or 326)
                 if offset+i==selected then b.mark:Show() else b.mark:Hide() end
@@ -841,14 +935,16 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
         options[i]=b
     end
     local function suggest(self,user)
+        if user then picked=nil end
         local q=self:GetText():lower():match("^%s*(.-)%s*$")
         if not user or q=="" then menu:Hide() return end
         if indexed~=revision then rebuild() end
         local ranks={{},{},{},{}}
         for _,key in ipairs(keys) do
-            local pos=key:find(q,1,true)
+            local label=index[key].title:lower()
+            local pos=label:find(q,1,true)
             if pos then
-                local rank=key==q and 1 or pos==1 and 2 or key:find(" "..q,1,true) and 3 or 4
+                local rank=label==q and 1 or pos==1 and 2 or label:find(" "..q,1,true) and 3 or 4
                 table.insert(ranks[rank],index[key])
             end
         end
@@ -892,7 +988,11 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
     menu:Hide()
     return rebuild,function(item)
         if indexed and indexed~=revision then rebuild() end
-        return index[item:lower()]
+        local label=item:lower()
+        if picked and picked.title:lower()==label then return picked end
+        local match=byTitle and byTitle[label]
+        if match==false then return nil,"Choose a matching suggestion." end
+        return match
     end,menu
 end
 
@@ -950,7 +1050,7 @@ local function movePart(store,o,forward,amount,stamp,actor)
     for i,row in ipairs(list) do
         if row==o then position=i end
         if not forward and o.stage==2 and row.stage==1 and row.root==o.root
-            and row.item==o.item and row.itemID==o.itemID
+            and row.item==o.item and row.itemID==o.itemID and row.spellID==o.spellID
             and (not row.guild)==(not o.guild) and row.guildName==o.guildName
             and row.supply==o.supply and row.partial==o.partial and row.terms==o.terms and row.qty+amount<=9999
             and (row.reward or 0)+share<=maxReward then
@@ -984,6 +1084,7 @@ local function movePart(store,o,forward,amount,stamp,actor)
 end
 
 local function itemKey(o)
+    if o.spellID then return "spell:"..o.spellID end
     if o.itemID then return "id:"..o.itemID end
     return "name:"..o.item:lower()
 end
@@ -1233,8 +1334,7 @@ do
             for id,r in pairs(t.recipes) do
                 if r.output>0 then items[#items+1]={r.output,"createdBy"}
                 else
-                    local info=query(C_Spell and C_Spell.GetSpellInfo,id)
-                    if info and info.name then addProfession(remember(id,info.name,info.iconID,true),"createdBy",t.label) end
+                    book.enchant(id,t.label)
                 end
                 for item in pairs(r.materials) do items[#items+1]={item,"usedBy"} end
             end
@@ -1486,7 +1586,7 @@ do
         return row
     end
     local function signature(o)
-        return (o.spellID and "spell:"..o.spellID or itemKey(o))..(o.guild and ":G" or ":P")
+        return itemKey(o)..(o.guild and ":G" or ":P")
     end
     local function offer(o)
         return signature(o)..(o.terms and (":"..o.terms) or "")
@@ -1928,6 +2028,7 @@ do
             board=nil
         end
         scope,data,net.data,net.refresh=id,nil,nil,nil
+        book.waitingSpells={}
         queue,packets,cooldown={},{},{}
         budget,cleanupAt={},0
         net.clearStats()
@@ -1953,6 +2054,7 @@ do
         nextCheck=GetTime()+60+math.random(0,10)
         nextSend=GetTime()+1
         restore()
+        book.restoreEnchants()
         net.sync()
     end
     -- Charge the sender supplied by the guild channel, independent of the
@@ -2238,7 +2340,7 @@ local function quantityDialog(w,data,examples,refresh)
         order,forward,stage,limit=o,first,o.stage,o.qty
         supply:reset(o,false,first and stage==1)
         mask.root=o.root
-        heading:SetText(first and B.actions[stage] or B.secondary[stage])
+        heading:SetText(first and B.action(o) or B.secondary[stage])
         item:SetText(o.item)
         icon:SetTexture(orderIcon(o))
         details:SetText(o.customer.."   |   Available: "..limit)
@@ -2257,7 +2359,7 @@ local function mergeTarget(orders,draft)
         if o.stage==1 and not o.sample and (o.customerGUID and net.owns(o) or not o.customerGUID and o.customer==draft.customer)
             and o.supply==draft.supply and sameRate(o,draft) and (o.reward or 0)+(draft.reward or 0)<=maxReward
             and (not o.guild)==(not draft.guild) and o.guildName==draft.guildName
-            and (itemKey(o)==key or (not o.itemID and not o.spellID and o.item:lower()==draft.item:lower()))
+            and (itemKey(o)==key or (not draft.spellID and not o.itemID and not o.spellID and o.item:lower()==draft.item:lower()))
             and (o.partial~=false)==draft.partial and o.qty+draft.qty<=9999
             and (not best or o.posted<best.posted or (o.posted==best.posted and o.root<best.root)) then
             best=o
@@ -2410,6 +2512,7 @@ function book.supplyPanel(mask,f,changed)
         local crafts=qty and plan.low>0 and math.ceil(qty/plan.low)
         title:SetText("Materials  •  "..plan.mode)
         summary:SetText(not qty and "Enter a valid quantity" or not crafts and "Unknown recipe yield" or
+            (key and key:sub(1,1)=="s" and (qty.." enchant"..(qty==1 and "" or "s").."  •  1 cast each")) or
             (crafts.." craft"..(crafts==1 and "" or "s").."  •  "..plan.low..
             (plan.high>plan.low and ("–"..plan.high.." each (minimum used)") or " per craft")))
         for i,slot in ipairs(slots) do
@@ -2519,11 +2622,12 @@ function book.supplyPanel(mask,f,changed)
                 local best,stamp
                 for _,t in pairs(book.directory()) do
                     for id,r in pairs(t.recipes) do
-                        if ((item and r.output==item) or (spell and id==spell)) and
+                        if ((item and r.output==item) or (spell and id==spell and r.output==0)) and
                             (not best or (id==preferred and best.id~=preferred) or
                             (best.id~=preferred and id<best.id) or (id==best.id and t.at>stamp)) then
                             best,stamp={mode="Negotiable",id=id,low=r.low,high=math.max(r.low,r.high),
                                 partial=r.partial,rows={}},t.at
+                            if spell then best.low,best.high=1,1 end
                             for mat,count in pairs(r.materials) do
                                 best.rows[#best.rows+1]={item=mat,total=count,mine=0}
                             end
@@ -2690,6 +2794,7 @@ local function orderDialog(w,data,refresh,examples,request)
         local item=(name:GetText() or ""):match("^%s*(.-)%s*$")
         if name:GetText()=="" then hint:Show() else hint:Hide() end
         local match=lookup(item)
+        quantity:SetText(match and match.spellID and "Applications" or "Quantity")
         supply:update(match,tonumber(qty:GetText()))
         seenRecipes,seenCatalog=book.change,revision
         icon:SetTexture(match and match.icon or "Interface\\Icons\\INV_Misc_Note_01")
@@ -2800,7 +2905,7 @@ local function orderDialog(w,data,refresh,examples,request)
             title:Hide()
             partial:Show()
             partial:SetChecked(not o or o.partial~=false)
-            rebuild()
+            rebuild(o or {})
             supply:reset(o,creating)
             previewMerge()
             primary:SetText(creating and "Create Order" or "Save")
@@ -2817,11 +2922,15 @@ local function orderDialog(w,data,refresh,examples,request)
             title:SetText(o.item)
             title:Show()
             partial:Hide()
-            primary:SetText(B.actions[o.stage])
+            primary:SetText(B.action(o))
             primary:SetEnabled(net.can(o,true))
             secondary:SetText(B.secondary[o.stage])
             if (o.sample and o.stage==1) or not net.can(o,false) then secondary:Hide() else secondary:Show() end
-            if o.stage==3 then warning:SetText("Confirming receipt archives the selected quantity.") end
+            if o.spellID then
+                quantity:SetText(adjustable and ("Casts / "..limit) or "Applications")
+                warning:SetText(o.stage==3 and "Confirm only after the enchant is applied." or
+                    "Meet in person. Use the non-traded slot for the gear.")
+            elseif o.stage==3 then warning:SetText("Confirming receipt archives the selected quantity.") end
             if not o.sample and o.stage==1 and net.can(o,false) and (not o.guild or officerAccess()) then edit:Show() else edit:Hide() end
         end
         arrangeActions()
@@ -2848,7 +2957,7 @@ local function orderDialog(w,data,refresh,examples,request)
                 return
             end
             local match,reason=lookup(item)
-            if not match then match,reason=clientEntry(item) end
+            if not match and not reason then match,reason=clientEntry(item) end
             if not match then
                 menu:Hide()
                 warning:SetText(reason or "Unknown name. Choose a suggestion or drag a bag item.")
@@ -2896,7 +3005,7 @@ local function orderDialog(w,data,refresh,examples,request)
                 if data==net.data then id=net.newRoot(data.serial) end
                 o={id=id,root=id,customer=UnitName("player"),posted=now(),stage=1}
                 table.insert(data.orders,1,o)
-            elseif o.item:lower()~=item:lower() or (not o.guild)~=(not draft.guild) then
+            elseif itemKey(o)~=itemKey(draft) or (not o.guild)~=(not draft.guild) then
                 for _,part in ipairs(data.orders) do
                     if part~=o and part.root==o.root then
                         warning:SetText("Split order: use Duplicate to change the item or guild flag.")
@@ -3235,8 +3344,8 @@ function book.window(w,open,mode,highlightTab)
             content[1]=itemRow(e)
             if r then
                 local yield=r.low>0 and (r.low..(r.high>r.low and ("-"..r.high) or "")) or "?"
-                content[#content+1]={label="|cffffd100"..row.trade.."|r",right="×"..yield}
-                content[#content+1]={label="|cffffd100Reagents per craft|r",right="Bag / req."}
+                content[#content+1]={label="|cffffd100"..row.trade.."|r",right=e.spellID and ("Spell #"..e.spellID) or "×"..yield}
+                content[#content+1]={label=e.spellID and "|cffffd100Reagents per cast|r" or "|cffffd100Reagents per craft|r",right="Bag / req."}
                 local mats={}
                 for id,n in pairs(r.materials) do
                     local mat=catalog["i"..id]
@@ -3519,6 +3628,7 @@ local function createBoard()
             return
         end
         GameTooltip:AddLine("#"..displayID(o.id).."  ·  "..B.columns[o.stage],1,1,1)
+        if o.spellID then GameTooltip:AddDoubleLine("Direct enchant","Spell #"..o.spellID) end
         if o.sample then GameTooltip:AddLine("Sample • resets on reload") end
         local trust=net.trust(o)
         if trust=="Your order" then
@@ -4004,13 +4114,20 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         frame:RegisterEvent("PLAYER_GUILD_UPDATE")
         frame:RegisterEvent("PLAYER_LOGOUT")
         for _,e in ipairs({"TRADE_SKILL_SHOW","TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED",
-            "TRADE_SKILL_CLOSE","BANKFRAME_OPENED","GET_ITEM_INFO_RECEIVED"}) do
+            "TRADE_SKILL_CLOSE","BANKFRAME_OPENED","GET_ITEM_INFO_RECEIVED","SPELL_DATA_LOAD_RESULT",
+            "CRAFT_SHOW","CRAFT_UPDATE","CRAFT_CLOSE"}) do
             pcall(frame.RegisterEvent,frame,e)
         end
     elseif event=="BANKFRAME_OPENED" then scanBags(true)
     elseif event=="GET_ITEM_INFO_RECEIVED" then
         if pending[first] and msg then readItem(first) end
-    elseif event=="TRADE_SKILL_CLOSE" then scanRound=scanRound+1
+    elseif event=="SPELL_DATA_LOAD_RESULT" then
+        local label=book.waitingSpells[first]
+        if label and msg then book.enchant(first,label) end
+        book.waitingSpells[first]=nil
+    elseif event=="CRAFT_SHOW" or event=="CRAFT_UPDATE" then
+        if GetNumCrafts and GetCraftInfo then queueRecipes(true) end
+    elseif event=="TRADE_SKILL_CLOSE" or event=="CRAFT_CLOSE" then scanRound=scanRound+1
     elseif event=="TRADE_SKILL_SHOW" or event=="TRADE_SKILL_LIST_UPDATE" or event=="TRADE_SKILL_DATA_SOURCE_CHANGED" then
         queueRecipes()
     elseif event=="PLAYER_LOGIN" or event=="PLAYER_GUILD_UPDATE" then

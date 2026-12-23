@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.4.2** shares new orders and comments automatically over GUILD.
+Version **0.4.5** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## B5 diagnostics
@@ -21,6 +21,19 @@ Download **CraftsmensTerrace.zip** from [Releases](https://github.com/Kilaroniku
 Extract directly into `_forever_/Interface/AddOns/`. The ZIP includes the
 `CraftsmensTerrace` folder. Skip GitHub's automatic source archives.
 Restart WoW after first installation. For updates, replace the files and use `/reload`.
+
+## Direct enchants
+
+Open Enchanting to share learned recipes. Select a direct enchant in
+**Catalog** or **New Order**. If two spells have the same name, choose
+the suggestion with the desired spell ID. Each application requires one
+cast. Materials scale with the number of applications, including partial
+claims. Recipes producing scrolls or other items use ordinary item orders.
+
+**Ready** means the enchanter is ready to meet. For soulbound gear the
+owner places it in the non-traded slot of the trade window. Apply the
+enchant in game, check the result, then use **Confirm Enchant** to archive
+the completed quantity. The addon does not cast spells or verify trades.
 
 ## Materials
 
@@ -55,9 +68,7 @@ before testing supplied orders.
 New Order and Edit use a progressive slider from 1 to 200. Type a quantity
 up to 9999 or use +/- for single-unit adjustments. Inside a card,
 the selected amount applies directly to the next action. **Cancel Order**
-always cancels the full open balance after a second click. For enchantments,
-use a client-recognized name such as **Enchant Weapon - Crusader** and use
-the comment to arrange materials and a meeting. Uncached items may require
+always cancels the full open balance after a second click. Uncached items may require
 dragging an item from your bags or waiting for client data.
 
 **Merge with existing order** adds quantity to a matching Open card and

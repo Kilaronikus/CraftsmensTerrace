@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.2','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.5','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.2','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.5','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.4.2'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.4.5'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
 b.cmd('users')
-assert 'Alice-Forever  v0.4.2 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.4.5 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.4.2' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.4.5' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -1122,7 +1122,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.4.2","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.4.5","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1595,8 +1595,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.4.2","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.4.2","0.9.1")+":5","Future")
+deliver(g,"R"+q[1:].replace("0.4.5","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.4.5","0.9.1")+":5","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1634,7 +1634,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.4.2","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.4.5","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -1741,7 +1741,9 @@ def volume():
     test.execute('assert(#ledger().orders==500 and not ledger().invalid); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Archived = 2500"))')
     assert len(list(g.ledger().journal.keys()))==5500
     size=len(json.dumps(snapshot(g.ledger()),separators=(',',':')).encode())
-    test.execute("for i=1,240 do step(.25) end; out={}; for i=1,240 do step(.25) end")
+    # Sample seconds (50, 110] so a manifest scheduled at exactly 60s
+    # isn't discarded together with the initial sync. Jitter is 0..10s.
+    test.execute("for i=1,200 do step(.25) end; out={}; for i=1,240 do step(.25) end")
     assert len(g.out)==1 and ":M~" in g.out[1]
     print(f"3000 orders, 5500 events, 2500 archived, {size} JSON bytes, one {len(g.out[1])}-byte periodic packet passed")
 
@@ -1822,6 +1824,97 @@ late.execute(item_api)
 pump([reader,late],96)
 late.execute('assert(directory().name=="Alchemist" and directory().recipes[123].materials[2450]==2)')
 print("Local schematic, guild snapshot, offline relay, craftsmen view and order creation passed")
+
+enchanter,buyer=guild_client("Enchanter"),guild_client("Buyer")
+for vm in (enchanter,buyer):
+    vm.execute(item_api+"""
+    function hasText(s)
+        for _,e in ipairs(elements) do
+            if e.text and e.text:find(s,1,true) then return true end
+        end
+    end
+    """)
+enchanter.execute("""
+Enum=Enum or {}; Enum.TradeskillRecipeType={Enchant=8}
+C_TradeSkillUI={
+ GetAllRecipeIDs=function() return {20034,20035} end,
+ GetBaseProfessionInfo=function() return {professionName="Enchanting",skillLevel=300,maxSkillLevel=300} end,
+ GetRecipeInfo=function(id) return {name="Crusader",recipeType=8,learned=id==20034,iconID=321} end,
+ GetRecipeSchematic=function() return {outputItemID=0,quantityMin=0,quantityMax=0,
+   reagentSlotSchematics={{quantityRequired=2,reagents={{itemID=2450}}}}} end
+}
+fire(nil,"TRADE_SKILL_SHOW"); timer()
+""")
+buyer.execute("""
+C_Spell={GetSpellInfo=function(id)
+ if loaded and id==20034 then return {name="Enchant Weapon - Crusader",iconID=321,spellID=id} end
+end,RequestLoadSpellData=function(id) requested=id end}
+""")
+pump([enchanter,buyer],64)
+restored_buyer=guild_client("Buyer",snapshot(buyer.globals().CraftsmensTerraceDB))
+restored_buyer.execute("""
+function GetSpellInfo(id)
+    if id==20034 then return "Enchant Weapon - Crusader",nil,321,nil,nil,nil,id end
+end
+timer()
+assert(CraftsmensTerraceDB.catalog.enUS.s20034.createdBy.Enchanting)
+""")
+print("Unresolved enchant restored from a saved guild directory without a peer passed")
+buyer.execute("""
+assert(requested==20034)
+loaded=true; fire(nil,"SPELL_DATA_LOAD_RESULT",20034,true)
+local list=CraftsmensTerraceDB.catalog.enUS
+assert(list.s20034.createdBy.Enchanting and not list.s20035)
+CraftsmensTerraceBoard.sideTabs.Catalog:OnClick()
+assert(hasText("Reagents per cast") and hasText("Spell #20034"))
+buttons["New Order"]:OnClick()
+assert(fields[1].text=="Enchant Weapon - Crusader" and hasText("Applications"))
+fields[2]:SetText("2")
+local panel=fields[1].parent.supply
+assert(panel.controls.mode.enabled)
+panel.controls.mode:OnClick()
+assert(panel:pack()=="Materials Customer #20034 x1-1 2450=2/2")
+buttons["Create Order"]:OnClick()
+assert(slots[1].order.spellID==20034 and not slots[1].order.itemID)
+""")
+pump([enchanter,buyer])
+enchanter.execute("""
+assert(slots[1].order.spellID==20034 and slots[1].order.icon==321)
+act(1,"Take Order",2)
+assert(hasText("2 enchants") and hasText("Customer 4   Crafter 0"))
+""")
+pump([enchanter,buyer])
+enchanter.execute('act(7,"Mark as Ready",2)')
+pump([enchanter,buyer])
+buyer.execute('act(13,"Confirm Enchant",2)')
+pump([enchanter,buyer])
+for vm in (enchanter,buyer):
+    vm.execute('assert(not slots[13].visible and not slots[7].visible and not slots[1].visible)')
+print("Direct enchant, delayed spell data, guild catalog, per-cast materials and confirmation passed")
+
+legacy=guild_client("Legacy")
+legacy.execute(item_api+"""
+function GetNumCrafts() return 3 end
+function GetCraftInfo(i) return i==3 and "Pet skill" or "Enchant Weapon - Test",nil,"optimal" end
+function GetCraftItemLink(i) return "spell:"..(100+i) end
+function GetCraftNumReagents() return 1 end
+function GetCraftReagentItemLink() return "item:2450" end
+function GetCraftReagentInfo() return "Briarthorn",102,3 end
+function GetSpellInfo(id) return "Enchant Weapon - Test",nil,999,nil,nil,nil,id end
+fire(nil,"CRAFT_SHOW"); timer()
+local list=CraftsmensTerraceDB.catalog.enUS
+assert(list.s101 and list.s102 and not list.s103)
+for i=1,2 do
+    buttons["+ New Order"]:OnClick()
+    fields[1]:SetText("Enchant Weapon - Test"); fields[1]:OnTextChanged(true)
+    if i==2 then fields[1]:OnKeyDown("DOWN") end
+    fields[1]:OnEnterPressed()
+    buttons["Create Order"]:OnClick()
+    assert(#ledger().orders==i)
+end
+assert(slots[1].order.spellID~=slots[2].order.spellID)
+""")
+print("Classic Craft window, spell fallback and distinct IDs with the same name passed")
 reader.execute("""
 function planOrder(n)
     buttons["+ New Order"]:OnClick()

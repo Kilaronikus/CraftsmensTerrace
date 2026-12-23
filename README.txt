@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.4.0b | Forever 16001
+Craftsmen's Terrace 0.4.1 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -114,6 +114,11 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.4.1 - reagent estimates and supply agreements.
+Select a scanned recipe. Choose Customer, Crafter, Mixed or Negotiable.
+Mixed adjusts customer units per craft. Shortages use local bags only.
+Use Duplicate to change terms. No automatic reagent orders.
+Update all participants to 0.4.1 for material-aware merging.
 Changelog 0.4.0b - right-side navigation tabs.
 Changelog 0.4.0a - guild recipe directory and searchable catalog preview.
 Changelog 0.3.5 - compact closed orders, priority live traffic and version warnings.

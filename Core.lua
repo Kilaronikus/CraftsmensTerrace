@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.4.0b"
+local prefix, version = "CTerrace01", "0.4.1"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -944,7 +944,7 @@ local function movePart(store,o,forward,amount,stamp,actor)
         if not forward and o.stage==2 and row.stage==1 and row.root==o.root
             and row.item==o.item and row.itemID==o.itemID
             and (not row.guild)==(not o.guild) and row.guildName==o.guildName
-            and row.partial==o.partial and row.terms==o.terms and row.qty+amount<=9999
+            and row.supply==o.supply and row.partial==o.partial and row.terms==o.terms and row.qty+amount<=9999
             and (row.reward or 0)+share<=maxReward then
             remaining=row
         end
@@ -984,7 +984,7 @@ end
 local function sameWork(a,b)
     return a.root==b.root and a.stage==b.stage and a.customer==b.customer
         and a.crafterGUID==b.crafterGUID and a.crafter==b.crafter and itemKey(a)==itemKey(b) and a.terms==b.terms
-        and (a.partial~=false)==(b.partial~=false)
+        and a.supply==b.supply and (a.partial~=false)==(b.partial~=false)
         and (not a.guild)==(not b.guild) and a.guildName==b.guildName and (not a.sample)==(not b.sample)
 end
 local function oldestFirst(a,b)
@@ -1325,6 +1325,11 @@ do
             end
         end
         if #out>1 then
+            -- B5 readers display this reserved record as a plain comment.
+            -- New readers keep it separate from editable customer notes.
+            if only and only.supply then
+                out[#out+1]="C~1~1~"..encodeComment(only.supply)
+            end
             for _,c in ipairs(data.comments[root] or {}) do
                 out[#out+1]=table.concat({"C",c.at,c.qty,encodeComment(c.text)},"~")
             end
@@ -1372,8 +1377,11 @@ do
             i=i+16
         end
         while f[i]=="C" do
-            comments[#comments+1]={at=number(f[i+1],1,9999999999),qty=number(f[i+2],1,999999999),
+            local c={at=number(f[i+1],1,9999999999),qty=number(f[i+2],1,999999999),
                 text=dec(f[i+3],480,true)}
+            if c.at==1 and c.qty==1 and #rows==1 and not rows[1].supply and book.unpackSupply(c.text) then
+                rows[1].supply=c.text
+            else comments[#comments+1]=c end
             i=i+4
         end
         assert(#rows>0 and f[i]=="T")
@@ -2172,7 +2180,7 @@ local function mergeTarget(orders,draft)
     local key,best=itemKey(draft)
     for _,o in ipairs(orders) do
         if o.stage==1 and not o.sample and (o.customerGUID and net.owns(o) or not o.customerGUID and o.customer==draft.customer)
-            and sameRate(o,draft) and (o.reward or 0)+(draft.reward or 0)<=maxReward
+            and o.supply==draft.supply and sameRate(o,draft) and (o.reward or 0)+(draft.reward or 0)<=maxReward
             and (not o.guild)==(not draft.guild) and o.guildName==draft.guildName
             and (itemKey(o)==key or (not o.itemID and not o.spellID and o.item:lower()==draft.item:lower()))
             and (o.partial~=false)==draft.partial and o.qty+draft.qty<=9999
@@ -2249,6 +2257,184 @@ local function letterField(f,mask)
         scroll:SetVerticalScroll(0)
     end
     return note,display
+end
+
+-- Freeze the per-craft bill with the order. A later scan must not change it.
+function book.unpackSupply(s)
+    if type(s)~="string" or #s>480 then return end
+    local mode,id,low,high,list=s:match("^Materials (%a+) #(%d+) x(%d+)%-(%d+) (.+)$")
+    if mode~="Customer" and mode~="Crafter" and mode~="Mixed" then return end
+    id,low,high=tonumber(id),tonumber(low),tonumber(high)
+    if id<1 or id>199999999 or low<1 or high<low or high>9999 then return end
+    local plan={mode=mode,id=id,low=low,high=high,rows={}}
+    local last=0
+    for token in list:gmatch("%S+") do
+        local item,n,total=token:match("^(%d+)=(%d+)/(%d+)$")
+        item,n,total=tonumber(item),tonumber(n),tonumber(total)
+        if not item or item<=last or item>99999999 or total<1 or total>9999 or n>total
+            or (mode=="Customer" and n~=total) or (mode=="Crafter" and n~=0) then return end
+        last=item
+        plan.rows[#plan.rows+1]={item=item,total=total,mine=n}
+    end
+    if last>0 then return plan end
+end
+
+local function supplyPanel(mask,f,changed)
+    local panel=merchantFrame(mask,320,374)
+    panel:ClearAllPoints()
+    panel:SetPoint("TOPLEFT",f,"TOPRIGHT",2,0)
+    panel:EnableMouseWheel(true)
+    local title=textAt(panel,"GameFontNormal",14,20,292,"CENTER")
+    local summary=textAt(panel,"GameFontHighlightSmall",15,76,290,"CENTER")
+    local footer=textAt(panel,"GameFontHighlightSmall",14,330,292,"CENTER")
+    local hint=textAt(panel,"GameFontNormalSmall",14,348,292,"CENTER")
+    local plan,key,preferred,editable,offset,qty,revisionAt
+    local modes,slots={},{}
+    local function share(row)
+        if plan.mode=="Customer" then return row.total end
+        if plan.mode=="Crafter" then return 0 end
+        if plan.mode=="Mixed" then return row.mine end
+    end
+    function panel:pack()
+        if not plan or plan.mode=="Negotiable" then return end
+        local out={"Materials "..plan.mode.." #"..plan.id.." x"..plan.low.."-"..plan.high}
+        for _,row in ipairs(plan.rows) do
+            out[#out+1]=row.item.."="..share(row).."/"..row.total
+        end
+        return table.concat(out," ")
+    end
+    local function paint()
+        if not plan then return end
+        local crafts=qty and plan.low>0 and math.ceil(qty/plan.low)
+        local mixed=plan.mode=="Mixed"
+        local complete=crafts and not plan.partial and #plan.rows>0
+        title:SetText("Materials  •  "..plan.mode)
+        for name,b in pairs(modes) do
+            b:SetEnabled(editable and name~=plan.mode and (name=="Negotiable" or not not complete))
+        end
+        summary:SetText(not qty and "Enter a valid quantity" or not crafts and "Unknown recipe yield" or
+            (crafts.." craft"..(crafts==1 and "" or "s").."  •  "..plan.low..
+            (plan.high>plan.low and ("–"..plan.high.." each (minimum used)") or " per craft")))
+        for i,slot in ipairs(slots) do
+            local row=plan.rows[i+offset]
+            slot.row=row
+            if row then
+                local mat=catalog["i"..row.item]
+                slot.icon:SetTexture(mat and mat.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+                local n=share(row)
+                local total=crafts and crafts*row.total
+                slot.label:SetText((total and ("×"..total.."  ") or "")..(mat and mat.title or "Item #"..row.item))
+                slot.label:SetWidth(mixed and 145 or 255)
+                local detail="Need "..(total or "?")
+                if total and n then
+                    local customer=crafts*n
+                    detail=customer==0 and "Crafter "..total or customer==total and "Customer "..total or
+                        ("Customer "..customer.."   Crafter "..(total-customer))
+                    if customer>0 and (editable or panel.owner) then
+                        local bag=query((C_Item and C_Item.GetItemCount) or GetItemCount,row.item,false)
+                        local missing=bag and math.max(0,customer-bag)
+                        detail=detail.."   Bag "..(bag or "?").."   "..(not missing and "" or missing>0 and
+                            ("|cffff8877Short "..missing.."|r") or "|cff77ee88In bags|r")
+                    end
+                end
+                slot.detail:SetText(detail)
+                if mixed then slot.value:SetText(row.mine.."/"..row.total) else slot.value:SetText("") end
+                if editable and mixed then slot.less:Show() slot.more:Show()
+                else slot.less:Hide() slot.more:Hide() end
+                slot:Show()
+            else slot:Hide() end
+        end
+        footer:SetText(not complete and "Incomplete data • estimates only" or
+            mixed and "Customer contribution per craft" or
+            plan.mode=="Negotiable" and "Agree on materials before crafting." or
+            (plan.mode.." supplies all reagents."))
+        hint:SetText(#plan.rows>#slots and ("Scroll for more   "..(offset+1).."–"..math.min(offset+#slots,#plan.rows).."/"..#plan.rows)
+            or (editable and "Per selected quantity" or "Use Duplicate to change terms."))
+    end
+    for i,name in ipairs({"Customer","Crafter","Mixed","Negotiable"}) do
+        modes[name]=button(panel,14+(i-1)*73,44,73,name,function()
+            plan.mode=name
+            paint()
+            changed()
+        end)
+        local b=modes[name]
+        if b.SetNormalFontObject then
+            b:SetNormalFontObject("GameFontNormalSmall")
+            b:SetHighlightFontObject("GameFontHighlightSmall")
+            b:SetDisabledFontObject("GameFontDisableSmall")
+        end
+    end
+    for i=1,5 do
+        local slot=CreateFrame("Frame",nil,panel)
+        slots[i]=slot
+        slot:SetPoint("TOPLEFT",14,-94-(i-1)*45)
+        slot:SetSize(292,44)
+        fill(slot,.06,.04,.02,i%2==1 and .58 or .28)
+        slot.icon=inventorySlot(slot,4,2,20)
+        slot.label=textAt(slot,"GameFontNormalSmall",29,7,145)
+        slot.detail=textAt(slot,"GameFontHighlightSmall",5,26,283)
+        slot.value=textAt(slot,"GameFontHighlightSmall",198,7,65,"CENTER")
+        local function adjust(delta)
+            local row=slot.row
+            row.mine=math.min(row.total,math.max(0,row.mine+delta))
+            paint()
+            changed()
+        end
+        slot.less=button(slot,174,0,25,"-",function() adjust(-1) end)
+        slot.more=button(slot,264,0,25,"+",function() adjust(1) end)
+    end
+    panel:SetScript("OnMouseWheel",function(_,delta)
+        offset=math.max(0,math.min(#plan.rows-#slots,offset-delta))
+        paint()
+    end)
+    function panel:refreshBags()
+        if plan then paint() end
+    end
+    function panel:reset(o,creating)
+        key,plan,offset=nil,nil,0
+        preferred=o and o.recipeID
+        editable=creating
+        self.owner=o and not o.sample and net.owns(o)
+        local saved=o and book.unpackSupply(o.supply)
+        if saved and (o.itemID or o.spellID) then
+            plan=saved
+            key=o.itemID and "i"..o.itemID or "s"..o.spellID
+        end
+    end
+    function panel:update(entry,n)
+        qty=n and n>=1 and n<=9999 and n%1==0 and n or nil
+        local item=entry and (entry.id or entry.itemID)
+        local spell=entry and entry.spellID
+        local nextKey=item and "i"..item or spell and "s"..spell
+        if key~=nextKey or (not plan and revisionAt~=book.change) then
+            key,revisionAt,plan,offset=nextKey,book.change,nil,0
+            if key then
+                local best,stamp
+                for _,t in pairs(book.directory()) do
+                    for id,r in pairs(t.recipes) do
+                        if ((item and r.output==item) or (spell and id==spell)) and
+                            (not best or (id==preferred and best.id~=preferred) or
+                            (best.id~=preferred and id<best.id) or (id==best.id and t.at>stamp)) then
+                            best,stamp={mode="Negotiable",id=id,low=r.low,high=math.max(r.low,r.high),
+                                partial=r.partial,rows={}},t.at
+                            for mat,count in pairs(r.materials) do
+                                best.rows[#best.rows+1]={item=mat,total=count,mine=0}
+                            end
+                        end
+                    end
+                end
+                plan=best
+                if plan then table.sort(plan.rows,function(a,b) return a.item<b.item end) end
+            end
+        end
+        if self.expanded~=(plan~=nil) then
+            self.expanded=plan~=nil
+            f:ClearAllPoints()
+            f:SetPoint("CENTER",mask,"CENTER",plan and -161 or 0,0)
+        end
+        if plan then panel:Show() paint() else panel:Hide() end
+    end
+    return panel
 end
 
 local function orderDialog(w,data,refresh,examples,request)
@@ -2342,6 +2528,9 @@ local function orderDialog(w,data,refresh,examples,request)
     local nextPage=button(f,430,170,32,">",function() turn(1) end)
     local slider=quantitySlider(f,center-72,148,144)
     local limit,busy=9999,false
+    local previewMerge
+    local supply=supplyPanel(mask,f,function() previewMerge() end)
+    f.supply=supply
     local function setAmount(n,source)
         if busy then return end
         busy=true
@@ -2349,6 +2538,7 @@ local function orderDialog(w,data,refresh,examples,request)
         if source~=qty then qty:SetText(tostring(n)) end
         if source~=slider then slider:SetValue(editing and batchPosition(n) or n) end
         if not editing and current then
+            supply:update({itemID=current.itemID,spellID=current.spellID},n)
             priceValue:SetText((current.reward or 0)>0 and money(rewardShare(current,n)) or "Not specified")
         end
         busy=false
@@ -2379,10 +2569,10 @@ local function orderDialog(w,data,refresh,examples,request)
         local marked=priority:GetChecked() and true or nil
         return {item=match.title,qty=amount,reward=readReward(),note=note:GetText():gsub("\r\n?","\n"),customer=UnitName("player"),
             guild=marked,guildName=marked and GetGuildInfo and GetGuildInfo("player") or nil,
-            partial=not not partial:GetChecked(),itemID=match.id,spellID=match.spellID,
+            partial=not not partial:GetChecked(),itemID=match.id,spellID=match.spellID,supply=supply:pack(),
             icon=match and match.icon or "Interface\\Icons\\INV_Misc_Note_01"}
     end
-    local function previewMerge()
+    previewMerge=function()
         if not editing then return end
         -- Keep the full gold amount visible when the edit box scrolls.
         local gold=coins[1]:GetText() or ""
@@ -2390,6 +2580,7 @@ local function orderDialog(w,data,refresh,examples,request)
         local item=(name:GetText() or ""):match("^%s*(.-)%s*$")
         if name:GetText()=="" then hint:Show() else hint:Hide() end
         local match=lookup(item)
+        supply:update(match,tonumber(qty:GetText()))
         icon:SetTexture(match and match.icon or "Interface\\Icons\\INV_Misc_Note_01")
         if current then warning:SetText("") return end
         local n=tonumber(qty:GetText())
@@ -2406,6 +2597,7 @@ local function orderDialog(w,data,refresh,examples,request)
     local timing={}
     for i=1,3 do timing[i]=textAt(f,"GameFontHighlightSmall",15+153*(i-1),272,153,"CENTER") end
     local function updateTiming(stamp)
+        supply:refreshBags()
         if editing and officerAccess() then priority:Show() else priority:Hide() end
         if current and not editing then showComment(stamp) end
         if current then
@@ -2490,6 +2682,7 @@ local function orderDialog(w,data,refresh,examples,request)
             partial:Show()
             partial:SetChecked(not o or o.partial~=false)
             rebuild()
+            supply:reset(o,creating)
             previewMerge()
             primary:SetText(creating and "Create Order" or "Save")
             primary:SetEnabled(true)
@@ -2497,6 +2690,8 @@ local function orderDialog(w,data,refresh,examples,request)
             edit:Hide()
             name:SetFocus()
         else
+            supply:reset(o,false)
+            supply:update({itemID=o.itemID,spellID=o.spellID},o.qty)
             hint:Hide()
             name:Hide()
             icon:SetTexture(orderIcon(o))
@@ -2542,7 +2737,16 @@ local function orderDialog(w,data,refresh,examples,request)
                 name:HighlightText()
                 return
             end
+            supply:update(match,amount)
             local draft=draftFor(match,amount)
+            if draft.supply and not book.unpackSupply(draft.supply) then
+                warning:SetText("Recipe too large. Choose Negotiable.")
+                return
+            end
+            if o and o.supply and (o.itemID~=draft.itemID or o.spellID~=draft.spellID or o.supply~=draft.supply) then
+                warning:SetText("Use Duplicate to change agreed materials or item.")
+                return
+            end
             item=draft.item
             if (draft.guild or (o and o.guild)) and not officerAccess() then
                 warning:SetText("Guild orders require officer access.")
@@ -2593,7 +2797,7 @@ local function orderDialog(w,data,refresh,examples,request)
                 addComment(data,o.root,draft.note,amount,current and now() or o.posted)
             end
             local before,previousReward=o.qty,o.reward
-            o.reward=draft.reward
+            o.reward,o.supply=draft.reward,draft.supply
             o.item,o.qty=item,amount
             o.spellID=draft.spellID
             o.guild,o.guildName=draft.guild,draft.guildName
@@ -2802,7 +3006,7 @@ function book.window(w,open,mode,highlightTab)
     available:SetSize(26,26)
     textAt(page,"GameFontNormalSmall",490,13,153):SetText("Known craftsmen only")
     local scan=textAt(page,"GameFontHighlightSmall",8,420,795)
-    local build,order,details
+    local build,order,details,recipeID
     local function list(x,width,rows)
         local pane=CreateFrame("Frame",nil,page)
         pane:SetPoint("TOPLEFT",x,-40)
@@ -2908,7 +3112,7 @@ function book.window(w,open,mode,highlightTab)
         order=nil
         if row then
             local e,r=row.item,row.recipe
-            order=e
+            order,recipeID=e,row.recipeID
             content[1]=itemRow(e)
             if r then
                 local yield=r.low>0 and (r.low..(r.high>r.low and ("-"..r.high) or "")) or "?"
@@ -2969,7 +3173,7 @@ function book.window(w,open,mode,highlightTab)
                     local row=recipes[k]
                     if not row then
                         row=itemRow(e)
-                        row.item,row.key,row.people,row.trade=e,k,{},t.label
+                        row.item,row.key,row.people,row.trade,row.recipeID=e,k,{},t.label,id
                         recipes[k]=row
                     end
                     if not row.updated or row.updated<t.at then row.recipe,row.updated=r,t.at end
@@ -3039,7 +3243,7 @@ function book.window(w,open,mode,highlightTab)
     details=button(page,654,451,154,"New Order",function()
         if not order then return end
         page:Hide()
-        open({item=order.title,qty=1,icon=order.icon,itemID=order.id,spellID=order.spellID},"copy")
+        open({item=order.title,qty=1,icon=order.icon,itemID=order.id,spellID=order.spellID,recipeID=recipeID},"copy")
     end)
     page:SetScript("OnHide",function() search:ClearFocus() highlightTab("Orders") end)
     page:SetScript("OnShow",function() build(false) end)
@@ -3223,6 +3427,7 @@ local function createBoard()
         end
         if o.root~=o.id then GameTooltip:AddLine(B.part.." #"..displayID(o.root)) end
         GameTooltip:AddDoubleLine(B.customer,o.customer)
+        if o.supply then GameTooltip:AddDoubleLine("Materials",o.supply:match("^Materials (%a+)")) end
         if (o.reward or 0)>0 then GameTooltip:AddDoubleLine("Reward",money(o.reward)) end
         if o.crafter then GameTooltip:AddDoubleLine(B.crafter,o.crafter) end
         if o.parts then

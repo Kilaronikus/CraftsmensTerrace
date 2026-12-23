@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.5.0 | Forever 16001
+Craftsmen's Terrace 0.5.1 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -120,6 +120,12 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.5.1 - Workshop (hammer tab) lists your jobs and materials.
+Need covers your share of In Progress jobs. Missing subtracts bags and
+active incoming personal requests. Ready jobs and samples are excluded.
+Negotiable jobs assume you supply everything unless unchecked.
+Select rows, click Order Missing and confirm to post personal orders
+with no reward and partial fulfillment. Compatible Open requests merge.
 Changelog 0.5.0 - per-character alerts for new work and customer updates.
 Changelog 0.4.5a - local enchant trials. Click Show Samples and open Catalog.
 Clear Known craftsmen only and select Enchanting [Demo]. Orders created

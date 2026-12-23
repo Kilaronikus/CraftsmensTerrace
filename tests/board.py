@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.5.0','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.5.1','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.5.0','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.5.1','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.5.0'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.5.1'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
 b.cmd('users')
-assert 'Alice-Forever  v0.5.0 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.5.1 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.5.0' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.5.1' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -1214,7 +1214,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.5.0","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.5.1","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1687,8 +1687,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.5.0","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.5.0","0.9.1")+":5","Future")
+deliver(g,"R"+q[1:].replace("0.5.1","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.5.1","0.9.1")+":5","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1726,7 +1726,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.5.0","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.5.1","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -2184,6 +2184,88 @@ for vm in (reader,smith,guild_client("Smith",snapshot(smith.globals().Craftsmens
     end
     """)
 print("Reagent contributions, bag deficit, compatible merge, B5 sync, split and reload passed")
+workshop=guild_client("Smith",snapshot(smith.globals().CraftsmensTerraceDB))
+workshop.execute(item_api+"""
+local tabs=board.sideTabs
+tabs.Workshop:OnClick()
+local page=board.workshop
+assert(page.visible and tabs.Workshop.gold.visible)
+assert(#page.work.items==1 and page.work.items[1].qty==4)
+local mat=page.work.materials[1]
+assert(mat.need==4 and mat.bag==3 and mat.missing==1)
+buttons["Order Missing (1)"]:OnClick()
+assert(buttons["Confirm (1)"].enabled)
+C_Item.GetItemCount=function() return 1 end
+buttons["Confirm (1)"]:OnClick()
+assert(page.work.materials[1].missing==3 and buttons["Order Missing (1)"].text=="Order Missing (1)")
+buttons["Order Missing (1)"]:OnClick(); buttons["Confirm (1)"]:OnClick()
+assert(page.work.materials[1].incoming==3 and page.work.materials[1].missing==0)
+assert(not buttons["Order Missing (0)"].enabled)
+C_Item.GetItemCount=function() return 0 end
+fire(nil,"BAG_UPDATE_DELAYED"); step(1); page:OnUpdate()
+assert(page.work.materials[1].missing==1)
+buttons["Order Missing (1)"]:OnClick(); buttons["Confirm (1)"]:OnClick()
+assert(page.work.materials[1].incoming==4 and page.work.materials[1].missing==0)
+tabs.Settings:OnClick(); assert(not page.visible)
+tabs.Orders:OnClick()
+""")
+observer=guild_client("Observer")
+pump([workshop,observer],100)
+for vm in (workshop,observer,guild_client("Smith",snapshot(workshop.globals().CraftsmensTerraceDB))):
+    vm.execute("""
+    local n=0
+    for _,o in ipairs(ledger().orders) do
+        if o.itemID==2450 then
+            assert(o.customer=="Smith" and o.qty==4 and not o.guild and o.stage==1)
+            n=n+1
+        end
+    end
+    assert(n==1)
+    """)
+print("Workshop mixed supply, stale confirmation, bag updates, stacking, B5 sync and reload passed")
+
+workshop.execute("""
+local tabs=board.sideTabs
+local orders=ledger().orders
+function job(id,qty,stage,mode)
+    local o={id=id,root=id,customer="Other",crafter="Smith",stage=stage,qty=qty,item="Healing Potion",
+        itemID=929,supply=mode,posted=90000,accepted=90001}
+    orders[#orders+1]=o
+    return o
+end
+job("x1",5,2,"Materials Crafter #123 x2-2 118=0/1 2450=0/2")
+job("x2",5,2,"Materials Customer #123 x2-2 118=1/1 2450=2/2")
+job("x3",6,3,"Materials Crafter #123 x2-2 118=0/1 2450=0/2")
+job("x4",9,2,nil).itemID=999
+job("x5",3,2,nil)
+job("x6",50,2,nil).crafter="Someone"
+job("x7",100,2,nil).sample=true
+tabs.Workshop:OnClick()
+local page=board.workshop
+local w=page.work
+assert(w.ready==1 and w.unknown==1 and #w.items==6)
+assert(w.materials[1].need==16 and w.materials[1].missing==12 and w.materials[2].need==3)
+for _,e in ipairs(elements) do
+    if e.parent==page and e.kind=="CheckButton" then e:SetChecked(false); e:OnClick() end
+end
+assert(page.work.materials[1].need==10)
+for _,e in ipairs(elements) do
+    if e.row and e.row.id==118 and e.check then e:OnClick() end
+end
+assert(buttons["Order Missing (1)"].text=="Order Missing (1)")
+for _,e in ipairs(elements) do
+    if e.row and e.row.id==118 and e.check then e:OnClick() end
+end
+assert(buttons["Order Missing (2)"].enabled)
+buttons["Order Missing (2)"]:OnClick()
+buttons["Confirm (2)"]:OnClick()
+assert(page.work.materials[1].missing==0 and page.work.materials[2].missing==0)
+assert(page.work.materials[1].incoming==10 and page.work.materials[2].incoming==3)
+C_Item.GetItemCount=function() return nil end
+fire(nil,"BAG_UPDATE_DELAYED"); step(1); page:OnUpdate()
+assert(page.work.blocked==2 and not buttons["Order Missing (0)"].enabled)
+""")
+print("Workshop multiple jobs, customer contribution, batch rounding, unknown recipes and selection passed")
 smith.execute("""
 act(7,"Mark as Ready",4)
 slots[13]:OnMouseUp("LeftButton")

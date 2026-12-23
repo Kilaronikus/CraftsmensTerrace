@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.5.0"
+local prefix, version = "CTerrace01", "0.5.1"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -2039,6 +2039,11 @@ do
         if store~=data or not o or o.sample or not net.owns(o) then return end
         record(o.root,before and "EDIT" or "CREATE",snapshot(o.root,o,before,previousReward))
     end
+    function net.canPostBatch(store,n)
+        -- Reserve space for an event and a verification message per item.
+        if not data then return not identity() end
+        return store==data and scope==identity() and #queue+2*n<=150
+    end
     function net.move(store,o,forward,n)
         if store~=data then return moveQuantity(store,o,forward,n) end
         if forward and o.stage==1 and #queue>=150 then say("Guild queue full. Try again shortly.") return end
@@ -2505,6 +2510,30 @@ local function mergeTarget(orders,draft)
     return best
 end
 
+-- New Order and Workshop use the same pricing, stacking and B5 path.
+function book.place(data,draft,merge)
+    local target=merge and mergeTarget(data.orders,draft)
+    local stamp=now()
+    if target then
+        local before,previousReward=target.qty,target.reward or 0
+        addComment(data,target.root,draft.note,draft.qty,stamp)
+        target.reward=previousReward+draft.reward
+        target.qty=before+draft.qty
+        target.additions=target.additions or {}
+        table.insert(target.additions,{at=stamp,qty=draft.qty})
+        net.publish(data,target,before,previousReward)
+        return target,true
+    end
+    data.serial=data.serial+1
+    local id=data==net.data and net.newRoot(data.serial) or string.format("L%04d",data.serial)
+    draft.id,draft.root,draft.posted,draft.stage=id,id,stamp,1
+    addComment(data,id,draft.note,draft.qty,stamp)
+    draft.note=nil
+    table.insert(data.orders,1,draft)
+    net.publish(data,draft)
+    return draft,false
+end
+
 -- Only the order slider rounds quantities. Text and +/- retain exact values.
 local batchMax,travel=200,1000
 local curve=math.log(1+(batchMax-1)/10)
@@ -2591,6 +2620,26 @@ function book.unpackSupply(s)
         plan.rows[#plan.rows+1]={item=item,total=total,mine=n}
     end
     if last>0 then return plan end
+end
+
+function book.recipePlan(item,spell,preferred)
+    local best,stamp
+    for _,t in pairs(book.directory()) do
+        for id,r in pairs(t.recipes) do
+            if ((item and r.output==item) or (spell and id==spell and r.output==0)) and
+                (not best or (id==preferred and best.id~=preferred) or
+                (best.id~=preferred and id<best.id) or (id==best.id and t.at>stamp)) then
+                best,stamp={mode="Negotiable",id=id,low=r.low,high=math.max(r.low,r.high),
+                    partial=r.partial,rows={}},t.at
+                if spell then best.low,best.high=1,1 end
+                for mat,count in pairs(r.materials) do
+                    best.rows[#best.rows+1]={item=mat,total=count,mine=0}
+                end
+            end
+        end
+    end
+    if best then table.sort(best.rows,function(a,b) return a.item<b.item end) end
+    return best
 end
 
 function book.supplyPanel(mask,f,changed)
@@ -2770,23 +2819,7 @@ function book.supplyPanel(mask,f,changed)
                     end
                 end
             elseif key then
-                local best,stamp
-                for _,t in pairs(book.directory()) do
-                    for id,r in pairs(t.recipes) do
-                        if ((item and r.output==item) or (spell and id==spell and r.output==0)) and
-                            (not best or (id==preferred and best.id~=preferred) or
-                            (best.id~=preferred and id<best.id) or (id==best.id and t.at>stamp)) then
-                            best,stamp={mode="Negotiable",id=id,low=r.low,high=math.max(r.low,r.high),
-                                partial=r.partial,rows={}},t.at
-                            if spell then best.low,best.high=1,1 end
-                            for mat,count in pairs(r.materials) do
-                                best.rows[#best.rows+1]={item=mat,total=count,mine=0}
-                            end
-                        end
-                    end
-                end
-                plan=best
-                if plan then table.sort(plan.rows,function(a,b) return a.item<b.item end) end
+                plan=book.recipePlan(item,spell,preferred)
             end
         end
         local show=not not (viewing and plan)
@@ -3160,26 +3193,12 @@ local function orderDialog(w,data,refresh,examples,request)
                 return
             end
             remember(match.id or match.spellID,item,match.icon,match.spellID)
-            local target=not o and merge:GetChecked() and mergeTarget(data.orders,draft)
-            if target then
-                local stamp=now()
-                addComment(data,target.root,draft.note,amount,stamp)
-                local previousReward=target.reward or 0
-                target.reward=previousReward+draft.reward
-                target.qty=target.qty+amount
-                target.additions=target.additions or {}
-                table.insert(target.additions,{at=stamp,qty=amount})
-                net.publish(data,target,target.qty-amount,previousReward)
+            if not o then
+                local target,merged=book.place(data,draft,merge:GetChecked())
                 mask:Hide()
                 refresh(target)
-                say("Added "..amount.." to #"..displayID(target.id)..". Open: "..target.qty)
+                if merged then say("Added "..amount.." to #"..displayID(target.id)..". Open: "..target.qty) end
                 return
-            elseif not o then
-                data.serial=data.serial+1
-                local id=string.format("L%04d",data.serial)
-                if data==net.data then id=net.newRoot(data.serial) end
-                o={id=id,root=id,customer=UnitName("player"),posted=now(),stage=1}
-                table.insert(data.orders,1,o)
             elseif itemKey(o)~=itemKey(draft) or (not o.guild)~=(not draft.guild) then
                 for _,part in ipairs(data.orders) do
                     if part~=o and part.root==o.root then
@@ -3677,6 +3696,276 @@ function book.window(w,open,mode,highlightTab)
     return page
 end
 
+-- A bag stack and an outstanding request can each cover the workload once.
+-- Group split parts as the board does before rounding a batch up to casts.
+function book.workload(data,negotiable)
+    local work={items={},materials={},unknown=0,waiting=0,ready=0,blocked=0}
+    local needs,ordered,plans={},{},{}
+    for _,o in ipairs(data.orders) do
+        if not o.sample and o.stage<=3 then
+            if o.stage>=2 and net.assigned(o) then
+                work.items[#work.items+1]=o
+            end
+            if net.owns(o) and not o.guild and not o.spellID and not net.assigned(o) then
+                local key=itemKey(o)
+                ordered[key]=(ordered[key] or 0)+o.qty
+            end
+        end
+    end
+    workCards(work)
+    table.sort(work.items,function(a,b)
+        if a.stage~=b.stage then return a.stage<b.stage end
+        return oldestFirst(a,b)
+    end)
+    work.labels={}
+    for i,o in ipairs(work.items) do
+        local label
+        if o.stage==3 then
+            label="|cffc599ffReady|r"
+            work.ready=work.ready+1
+        elseif net.pending(o) then
+            label="Pending"
+            work.waiting=work.waiting+1
+        else
+            local plan=book.unpackSupply(o.supply)
+            if not o.supply then
+                local key=itemKey(o)
+                if plans[key]==nil then plans[key]=book.recipePlan(o.itemID,o.spellID) or false end
+                plan=plans[key]
+            end
+            if not plan or plan.partial or plan.low<1 or #plan.rows==0 then
+                label="|cffffa275No full recipe|r"
+                work.unknown=work.unknown+1
+            else
+                local casts=math.ceil(o.qty/plan.low)
+                label=plan.mode
+                if net.owns(o) then label="Self" end
+                if plan.mode~="Negotiable" or negotiable or net.owns(o) then
+                    for _,r in ipairs(plan.rows) do
+                        local n=casts*(r.total-(net.owns(o) and 0 or r.mine))
+                        if n>0 then needs[r.item]=(needs[r.item] or 0)+n end
+                    end
+                end
+            end
+        end
+        work.labels[i]=label
+    end
+    for id,need in pairs(needs) do
+        local e,reason=readItem(id)
+        local bag=query((C_Item and C_Item.GetItemCount) or GetItemCount,id,false)
+        local name=e and e.title or itemDetails(id) or "Item #"..id
+        local incoming=(ordered["id:"..id] or 0)+(e and ordered["name:"..name:lower()] or 0)
+        local missing=bag and math.max(0,need-bag-incoming)
+        local row={id=id,name=name,need=need,bag=bag,incoming=incoming,missing=missing,
+            icon=e and e.icon,canOrder=e and missing and missing>0 and missing<=9999}
+        if not missing or (missing>0 and not row.canOrder) then
+            work.blocked=work.blocked+1
+            row.reason=reason or (not bag and "Bag count unavailable." or "Over 9999. Split into smaller orders.")
+        end
+        work.materials[#work.materials+1]=row
+    end
+    table.sort(work.materials,function(a,b)
+        if a.name==b.name then return a.id<b.id end
+        return a.name<b.name
+    end)
+    return work
+end
+
+function book.workshop(w,data,open,refresh)
+    local page=CreateFrame("Frame",nil,w)
+    page:SetPoint("TOPLEFT",16,-54)
+    page:SetSize(815,484)
+    page:SetFrameLevel(w:GetFrameLevel()+12)
+    page:EnableMouse(true)
+    fill(page,.085,.062,.044,1)
+    parchment(page,2,.23)
+    local function label(x,y,width,s,font,align)
+        local f=textAt(page,font or "GameFontNormalSmall",x,y,width,align)
+        f:SetText(s)
+        return f
+    end
+    label(12,12,790,"Workshop  •  "..UnitName("player"),"GameFontNormalLarge","CENTER")
+    strip(page,8,43,281,33,.15,.105,.065)
+    strip(page,297,43,510,33,.15,.105,.065)
+    strip(page,292,43,1,337,.54,.37,.15)
+    local jobs=label(16,52,263,"","GameFontNormal")
+    label(331,52,175,"Materials","GameFontNormal")
+    local headers={"Need","Bags","Ordered","Missing"}
+    for i,name in ipairs(headers) do label(510+(i-1)*73,53,68,name,nil,"RIGHT") end
+    local emptyJobs=label(12,108,270,"No work taken","GameFontHighlight","CENTER")
+    local emptyMats=label(310,108,480,"No materials required","GameFontHighlight","CENTER")
+    local summary=label(12,390,790,"","GameFontHighlightSmall")
+    local status=label(12,454,582,"","GameFontHighlightSmall")
+    strip(page,9,439,797,1,.54,.37,.15)
+    local include=CreateFrame("CheckButton",nil,page,"UICheckButtonTemplate")
+    include:SetPoint("TOPLEFT",9,-408)
+    include:SetSize(26,26)
+    include:SetChecked(true)
+    label(39,415,270,"Include negotiable materials","GameFontHighlight")
+    label(330,415,475,"Ordered includes your active personal requests.","GameFontHighlightSmall")
+    local paint,submit,confirm,signature,seen,lastRevision,waiting
+    local excluded={}
+    local function list(x,width)
+        local pane=CreateFrame("Frame",nil,page)
+        pane:SetPoint("TOPLEFT",x,-78)
+        pane:SetSize(width,270)
+        pane:EnableMouseWheel(true)
+        pane.rows,pane.offset={},0
+        local function turn(n)
+            pane.offset=math.max(0,pane.offset+n)
+            paint()
+        end
+        pane:SetScript("OnMouseWheel",function(_,d) turn(-d) end)
+        pane.prev=button(page,x,353,36,"<",function() turn(-7) end)
+        pane.next=button(page,x+width-36,353,36,">",function() turn(7) end)
+        pane.range=label(x+40,360,width-80,"","GameFontHighlightSmall","CENTER")
+        for i=1,7 do
+            local b=CreateFrame("Button",nil,pane)
+            pane.rows[i]=b
+            b:SetPoint("TOPLEFT",0,-(i-1)*39)
+            b:SetSize(width,38)
+            fill(b,.09,.06,.04,i%2==1 and .72 or .34)
+            fill(b,.86,.55,.12,.22,0,"HIGHLIGHT")
+        end
+        function pane:render(rows)
+            local count=#rows
+            self.offset=math.max(0,math.min(self.offset,math.max(0,count-7)))
+            for i,b in ipairs(self.rows) do
+                local n=self.offset+i
+                b.row=rows[n]
+                if b.row then b:Show() b:paint(n) else b:Hide() end
+            end
+            self.range:SetText(count>0 and (self.offset+1).."–"..math.min(self.offset+7,count).." / "..count or "")
+            self.prev:SetEnabled(self.offset>0)
+            self.next:SetEnabled(self.offset+7<count)
+        end
+        return pane
+    end
+    local function hover(b)
+        GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
+        GameTooltip:SetText(b.row.name or b.row.item)
+        if b.row.reason then GameTooltip:AddLine(b.row.reason,1,.68,.35,true) end
+        GameTooltip:Show()
+    end
+    local function leave(b)
+        if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+    end
+    local left,right=list(8,281),list(297,510)
+    for _,pane in ipairs({left,right}) do
+        for _,b in ipairs(pane.rows) do
+            b:SetScript("OnEnter",hover)
+            b:SetScript("OnLeave",leave)
+            b:SetScript("OnHide",leave)
+        end
+    end
+    for _,b in ipairs(left.rows) do
+        b.icon=inventorySlot(b,5,5,28)
+        b.title=textAt(b,"GameFontNormalSmall",41,4,188)
+        b.qty=textAt(b,"GameFontHighlightSmall",228,4,48,"RIGHT")
+        b.owner=textAt(b,"GameFontHighlightSmall",41,21,123)
+        b.state=textAt(b,"GameFontHighlightSmall",164,21,112,"RIGHT")
+        function b:paint(i)
+            self.icon:SetTexture(orderIcon(self.row))
+            self.title:SetText(self.row.item)
+            self.qty:SetText("×"..self.row.qty)
+            self.owner:SetText(self.row.customer)
+            self.state:SetText(page.work.labels[i])
+        end
+        b:SetScript("OnClick",function(self)
+            if not net.valid(self.row) then paint() return end
+            page:Hide()
+            w.highlightTab("Orders")
+            open(self.row)
+        end)
+    end
+    for _,b in ipairs(right.rows) do
+        b.check=CreateFrame("CheckButton",nil,b,"UICheckButtonTemplate")
+        b.check:SetSize(24,24)
+        b.check:SetPoint("TOPLEFT",2,-7)
+        b.icon=inventorySlot(b,32,6,26)
+        b.title=textAt(b,"GameFontHighlightSmall",65,12,145)
+        b.values={}
+        for i=1,4 do b.values[i]=textAt(b,"GameFontHighlightSmall",213+(i-1)*73,12,68,"RIGHT") end
+        function b:paint()
+            local r=self.row
+            self.icon:SetTexture(r.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+            self.title:SetText(r.name)
+            self.check:SetEnabled(not not r.canOrder)
+            self.check:SetChecked(r.canOrder and not excluded[r.id] or false)
+            self.values[1]:SetText(r.need)
+            self.values[2]:SetText(r.bag or "?")
+            self.values[3]:SetText(r.incoming)
+            self.values[4]:SetText((r.missing==0 and "|cff85ee88" or "|cffff8866")..(r.missing or "?").."|r")
+        end
+        local function toggle()
+            local r=b.row
+            if not r or not r.canOrder then return end
+            excluded[r.id]=not excluded[r.id]
+            confirm=nil
+            paint()
+        end
+        b.check:SetScript("OnClick",toggle)
+        b:SetScript("OnClick",toggle)
+    end
+    local function selection(work)
+        local rows,keys={},{}
+        for _,r in ipairs(work.materials) do
+            if r.canOrder and not excluded[r.id] then
+                rows[#rows+1]=r
+                keys[#keys+1]=r.id.."="..r.missing
+            end
+        end
+        return rows,table.concat(keys,",")
+    end
+    paint=function(message)
+        page.dirty=nil
+        local work=book.workload(data,include:GetChecked())
+        page.work=work
+        seen,lastRevision,waiting=book.change,revision,work.waiting>0
+        local rows,key=selection(work)
+        if key~=signature then confirm=nil end
+        signature=key
+        jobs:SetText("In Progress ("..(#work.items-work.ready)..")    Ready ("..work.ready..")")
+        left:render(work.items)
+        right:render(work.materials)
+        if #work.items==0 then emptyJobs:Show() else emptyJobs:Hide() end
+        if #work.materials==0 then emptyMats:SetText(work.unknown>0 and "Scan the missing recipes to calculate materials." or "No materials required") emptyMats:Show()
+        else emptyMats:Hide() end
+        summary:SetText("Your share only   •   Excluded: "..work.ready.." ready, "..work.waiting.." pending, "..work.unknown.." incomplete recipes")
+        status:SetText(message or (confirm and "Confirm personal orders with partial fulfillment and no reward." or
+            work.blocked>0 and (work.blocked.." unavailable. Hover over a material for details.") or
+            "Select missing materials. Compatible Open orders will merge."))
+        submit:SetEnabled(#rows>0)
+        submit:SetText((confirm and "Confirm" or "Order Missing").." ("..#rows..")")
+    end
+    submit=button(page,609,447,195,"Order Missing",function()
+        local rows,key=selection(book.workload(data,include:GetChecked()))
+        if key~=signature or #rows==0 then paint("Requirements changed. Review the new quantities.") return end
+        if not confirm then confirm=true paint() return end
+        confirm=nil
+        if not net.canPostBatch(data,#rows) then paint("Sync busy or guild changed. Try again shortly.") return end
+        for _,r in ipairs(rows) do
+            book.place(data,{item=r.name,itemID=r.id,icon=r.icon,qty=r.missing,customer=UnitName("player"),
+                reward=0,partial=true,note=""},true)
+        end
+        refresh()
+        paint("Requested "..#rows.." material types.")
+    end)
+    include:SetScript("OnClick",function() confirm=nil paint() end)
+    page:Hide()
+    page:SetScript("OnShow",function() confirm=nil paint() end)
+    local nextUpdate=0
+    page:SetScript("OnUpdate",function()
+        local t=GetTime()
+        if t<nextUpdate then return end
+        nextUpdate=t+.5
+        if page.dirty or seen~=book.change or lastRevision~=revision or waiting then
+            paint()
+        end
+    end)
+    return page
+end
+
 function alerts.settings(w)
     local page=CreateFrame("Frame",nil,w)
     page:SetPoint("TOPLEFT",16,-54)
@@ -3795,6 +4084,7 @@ local function sideTabs(w,navigate)
         {"Orders","INV_Misc_Note_01"},
         {"Catalog","INV_Misc_Book_09"},
         {"Craftsmen","Trade_BlackSmithing"},
+        {"Workshop","INV_Hammer_20"},
         {"Settings","INV_Misc_Gear_01"},
     }) do
         local label=spec[1]
@@ -4171,11 +4461,19 @@ local function createBoard()
         end
     end
     for i=1,#B.columns do makeColumn(i) end
-    local browser,settings
+    local browser,settings,workshop
     w.sideTabs=sideTabs(w,function(label,highlightTab)
         if dragging or mask:IsShown() or quantityMask:IsShown() then return end
         if settings then settings:Hide() end
-        if label=="Settings" then
+        if workshop then workshop:Hide() end
+        if label=="Workshop" then
+            if browser then browser:Hide() end
+            if not workshop then
+                workshop=book.workshop(w,data,open,refresh)
+                w.workshop=workshop
+            end
+            workshop:Show()
+        elseif label=="Settings" then
             if browser then browser:Hide() end
             if not settings then settings=alerts.settings(w) end
             settings:Show()
@@ -4203,6 +4501,7 @@ local function createBoard()
     mine:SetScript("OnClick",function(self) data.mine=self:GetChecked() refresh() end)
     local toggle
     refresh=function(changed)
+        if workshop then workshop.dirty=true end
         totals={}
         for _,col in ipairs(columns) do col.items={} end
         local personal={}
@@ -4256,6 +4555,7 @@ local function createBoard()
     end)
     w:SetScript("OnShow",function() alerts.clear() fit() tick() end)
     w:SetScript("OnHide",function()
+        if workshop then workshop:Hide() end
         if settings then settings:Hide() end
         w.highlightTab("Orders")
         if browser then browser:Hide() end
@@ -4424,9 +4724,11 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         frame:RegisterEvent("PLAYER_LOGOUT")
         for _,e in ipairs({"TRADE_SKILL_SHOW","TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED",
             "TRADE_SKILL_CLOSE","BANKFRAME_OPENED","GET_ITEM_INFO_RECEIVED","SPELL_DATA_LOAD_RESULT",
-            "CRAFT_SHOW","CRAFT_UPDATE","CRAFT_CLOSE"}) do
+            "CRAFT_SHOW","CRAFT_UPDATE","CRAFT_CLOSE","BAG_UPDATE_DELAYED"}) do
             pcall(frame.RegisterEvent,frame,e)
         end
+    elseif event=="BAG_UPDATE_DELAYED" then
+        if board and board.workshop then board.workshop.dirty=true end
     elseif event=="BANKFRAME_OPENED" then scanBags(true)
     elseif event=="GET_ITEM_INFO_RECEIVED" then
         if pending[first] and msg then readItem(first) end

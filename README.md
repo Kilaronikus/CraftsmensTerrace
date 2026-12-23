@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.5.0** shares new orders and comments automatically over GUILD.
+Version **0.5.1** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## B5 diagnostics
@@ -21,6 +21,30 @@ Download **CraftsmensTerrace.zip** from [Releases](https://github.com/Kilaroniku
 Extract directly into `_forever_/Interface/AddOns/`. The ZIP includes the
 `CraftsmensTerrace` folder. Skip GitHub's automatic source archives.
 Restart WoW after first installation. For updates, replace the files and use `/reload`.
+
+## Workshop
+
+Open the hammer tab to see your **In Progress** and **Ready** work.
+Click a job to inspect its card. Only accepted work in progress contributes
+to the materials list. Pending claims, incomplete recipes and samples are
+excluded. Ready jobs no longer consume materials in this estimate.
+
+**Need** is your share after customer contributions. For your own craft
+you cover both shares. Each job rounds up to whole crafts using the
+minimum yield. Negotiable jobs assume you supply everything unless you
+clear **Include negotiable materials**.
+
+**Missing** subtracts your bags and existing personal orders for that
+material (Open, In Progress or Ready) once across the whole list.
+Guild priority orders and work you supply yourself do not count as incoming.
+The estimate assumes your current stock and incoming supplies are available
+for these jobs. It does not track inventory reservations or partially
+crafted units still marked In Progress.
+
+Select the materials, click **Order Missing**, then **Confirm**. The
+quantities are checked again before posting. Requests allow partial
+fulfillment, have no reward, and merge with compatible Open orders.
+Unavailable items and amounts over 9999 are excluded from batch ordering.
 
 ## Notifications
 

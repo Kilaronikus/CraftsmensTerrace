@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.4.1c"
+local prefix, version = "CTerrace01", "0.4.2"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -130,7 +130,7 @@ end
 local function show()
     if not panel then
         panel = CreateFrame("Frame",nil,UIParent)
-        panel:SetSize(620,450)
+        panel:SetSize(620,474)
         panel:SetPoint("CENTER")
         panel:SetFrameStrata("DIALOG")
         panel:EnableMouse(true)
@@ -143,14 +143,14 @@ local function show()
             f:SetText(s)
         end
         label(-16,L.copy)
-        label(-420,L.hint)
+        label(-444,L.hint)
         local close = CreateFrame("Button",nil,panel,"UIPanelCloseButton")
         close:SetPoint("TOPRIGHT")
         close:SetScript("OnClick",function() panel:Hide() end)
         box = CreateFrame("EditBox",nil,panel)
         box:SetMultiLine(true)
         box:SetFontObject(ChatFontNormal)
-        box:SetSize(576,360)
+        box:SetSize(576,384)
         box:SetPoint("TOPLEFT",22,-44)
         box:SetAutoFocus(false)
         box:SetScript("OnEscapePressed",function() panel:Hide() end)
@@ -162,6 +162,7 @@ local function show()
 end
 local function resetNetwork()
     generation = generation+1
+    if net.clearStats then net.clearStats() end
     net.sent,net.received=0,0
     sent,received,replies,echoes,last = 0,0,0,0,"idle"
     peers,recent,started,token,failed = {},{},nil,nil,false
@@ -1033,9 +1034,16 @@ do
     local serial,nextSend,nextCheck=0,0,0
     local waiting,packetPrefix
     local mismatch,authors,live,archived,bytes,replica,closed
+    local maxBody,fragmentSize=46080,168
+    local budget,cleanupAt={},0
+    local limited,invalid,expired=0,0,0
+    function net.clearStats()
+        limited,invalid,expired=0,0,0
+    end
     function net.stats()
         if not data then return "Journal unavailable" end
-        return string.format("Journal bodies = %.1f KiB   Archived = %d   Queue = %d",bytes/1024,archived,#queue)
+        return string.format("Journal bodies = %.1f KiB   Archived = %d   Queue = %d\nB5 pending = %d   Limited = %d   Invalid = %d   Expired = %d",
+            bytes/1024,archived,#queue,countKeys(packets),limited,invalid,expired)
     end
     -- Legacy discovery replies have no GUID. Only use an unambiguous
     -- short name for an advisory label, never for access checks.
@@ -1111,7 +1119,7 @@ do
         return string.format("%08x%08x",a,b)
     end
     local function emit(body,key)
-        if not data or #body>46080 then return false end
+        if not data or #body>maxBody then return false end
         if key then
             for i=#queue,1,-1 do
                 if queue[i].key==key and queue[i].pos==1 then table.remove(queue,i) end
@@ -1124,7 +1132,7 @@ do
         local background=kind=="J" or kind=="F" or kind=="P"
         if background and #queue>=60 then return false end
         local priority=kind=="E" and 1 or background and 3 or 2
-        local q={body=body,key=key,pos=1,id=packetPrefix..serial,n=math.ceil(#body/168),priority=priority}
+        local q={body=body,key=key,pos=1,id=packetPrefix..serial,n=math.ceil(#body/fragmentSize),priority=priority}
         local pos=#queue+1
         while pos>1 and queue[pos-1].priority>priority do pos=pos-1 end
         table.insert(queue,pos,q)
@@ -1164,7 +1172,7 @@ do
         local old=directory[key]
         local packed=packTrade(t)
         t.hash=checksum(packed)
-        if #packed+#enc(key)+40>46080 then scanStatus="Profile too large to share: "..t.label end
+        if #packed+#enc(key)+40>maxBody then scanStatus="Profile too large to share: "..t.label end
         if old and old.hash==t.hash then book.change=book.change+1 return end
         t.at=math.max(t.at,old and old.at+1 or 0)
         directory[key]=t
@@ -1704,7 +1712,7 @@ do
             elseif prev.at==stamp then clock=math.max(clock,prev.clock+1) end
         end
         local body=table.concat({"E",origin,seq,root,enc(me),stamp,clock,kind,payload},"~")
-        if #body>46080 then
+        if #body>maxBody then
             if history[root] then replay(root) end
             say("Order event too large. Split this order.")
             return
@@ -1841,7 +1849,7 @@ do
         elseif kind=="E" or kind=="R" then
             local e=parse("E"..body:sub(2))
             if kind=="E" then
-                if e.actor~=sender or e.author~=peer then return end
+                assert(e.actor==sender and e.author==peer)
             else
                 local id=checksum(e.body)
                 if not repair or repair.peer~=peer or not repair.missing or
@@ -1909,7 +1917,8 @@ do
                 end
             end
             advertise(nil,roots)
-        end
+        else return false end
+        return true
     end
     function net.activate()
         local id=identity()
@@ -1920,6 +1929,8 @@ do
         end
         scope,data,net.data,net.refresh=id,nil,nil,nil
         queue,packets,cooldown={},{},{}
+        budget,cleanupAt={},0
+        net.clearStats()
         if not scope then nextCheck=GetTime()+3 return end
         guid,me=UnitGUID("player"),UnitName("player")
         db.guildBoards=db.guildBoards or {}
@@ -1944,28 +1955,67 @@ do
         restore()
         net.sync()
     end
+    -- Charge the sender supplied by the guild channel, independent of the
+    -- character ID inside a packet. Allow short bursts after a client stall.
+    local function allowance(sender,t)
+        local b=budget[sender]
+        if not b then
+            b={credit=48,at=t,pending=0}
+            budget[sender]=b
+        end
+        b.credit=math.min(48,b.credit+math.max(0,t-b.at)*12)
+        b.at=t
+        if b.credit<1 then limited=limited+1 return end
+        b.credit=b.credit-1
+        return b
+    end
+    local function discard(key,p)
+        packets[key]=nil
+        p.owner.pending=p.owner.pending-1
+    end
+    local function process(name,peer,body)
+        local ok,accepted=pcall(dispatch,name,peer,body)
+        if not ok then
+            invalid=invalid+1
+            last="Board: invalid packet"
+        elseif accepted then live[peer]=GetTime()+ttl end
+    end
     function net.receive(msg,sender)
-        if not data or type(sender)~="string" or #msg>250 or scope~=identity() then return end
+        if not data or type(sender)~="string" or scope~=identity() then return end
         local name=sender:match("^([^%s%-|%c]+)")
-        if not name or #name>64 then return end
+        if not name or #name>64 or #sender>160 or #msg>250 then invalid=invalid+1 return end
         local group,peer,id,i,n,chunk=msg:match("^B5:(%d+):([%w%-]+):(%d+):(%d+):(%d+):(.+)$")
-        if group~=net.tag or peer==guid or #peer>32 or #id>20 or #chunk>168 then return end
+        if not group then invalid=invalid+1 return end
+        if group~=net.tag or peer==guid then return end
+        local t=GetTime()
+        local b=allowance(sender,t)
+        if not b then return end
         i,n=tonumber(i),tonumber(n)
-        if n>275 or i<1 or i>n then return end
+        if #peer>32 or #id>20 or i<1 or i>n or n>math.ceil(maxBody/fragmentSize)
+            or #chunk>fragmentSize or (i<n and #chunk~=fragmentSize)
+            or (i-1)*fragmentSize+#chunk>maxBody then invalid=invalid+1 return end
+        -- One-fragment orders do not need a reassembly slot.
+        if n==1 then return process(name,peer,chunk) end
         local key=sender..":"..peer..":"..id
         local p=packets[key]
-        if not p then
-            if countKeys(packets)>=64 then return end
-            p={parts={},n=n,count=0,expires=GetTime()+90}
-            packets[key]=p
+        if p and t>=p.expires then
+            discard(key,p)
+            expired=expired+1
+            p=nil
         end
-        if p.n~=n or p.parts[i] then return end
+        if not p then
+            if b.pending>=8 or countKeys(packets)>=64 then limited=limited+1 return end
+            p={parts={},n=n,count=0,expires=t+90,owner=b}
+            packets[key]=p
+            b.pending=b.pending+1
+        end
+        if p.n~=n then invalid=invalid+1 return end
+        if p.parts[i] then return end
         p.parts[i]=chunk
         p.count=p.count+1
         if p.count==p.n then
-            packets[key]=nil
-            local ok=pcall(dispatch,name,peer,table.concat(p.parts))
-            if ok then live[peer]=GetTime()+ttl else last="Board: invalid packet" end
+            discard(key,p)
+            process(name,peer,table.concat(p.parts))
         end
     end
     local elapsed=0
@@ -1986,11 +2036,22 @@ do
         end
         if #waiting>0 then nextRepair() end
         for id,c in pairs(claims) do if t>=c then claims[id]=nil end end
-        for key,p in pairs(packets) do if t>p.expires then packets[key]=nil end end
+        for key,p in pairs(packets) do
+            if t>=p.expires then discard(key,p) expired=expired+1 end
+        end
+        if t>=cleanupAt then
+            cleanupAt=t+15
+            for sender,b in pairs(budget) do
+                if b.pending==0 and t-b.at>=15 then budget[sender]=nil end
+            end
+            for key,untilTime in pairs(cooldown) do if t>=untilTime then cooldown[key]=nil end end
+            for id,untilTime in pairs(live) do if t>=untilTime then live[id]=nil end end
+            for name,v in pairs(mismatch) do if t>=v.expires then mismatch[name]=nil end end
+        end
         local q=queue[1]
         if not q or t<nextSend then return end
         local header=table.concat({"B5",net.tag,guid,q.id,q.pos,q.n,""},":")
-        local chunk=q.body:sub(1+(q.pos-1)*168,q.pos*168)
+        local chunk=q.body:sub(1+(q.pos-1)*fragmentSize,q.pos*fragmentSize)
         if send(header..chunk) then
             net.sent=net.sent+1
             nextSend=t+.18

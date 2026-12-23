@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.1c','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.2','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.1c','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.4.2','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.4.1c'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.4.2'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
 b.cmd('users')
-assert 'Alice-Forever  v0.4.1c (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.4.2 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.4.1c' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.4.2' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -1122,7 +1122,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.4.1c","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.4.2","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1595,8 +1595,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.4.1c","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.4.1c","0.9.1")+":5","Future")
+deliver(g,"R"+q[1:].replace("0.4.2","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.4.2","0.9.1")+":5","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1634,7 +1634,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.4.1c","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.4.2","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -1661,6 +1661,49 @@ assert ":E~" in g.out[len(g.out)]
 server.execute('for i=1,24 do step(.25) end')
 assert any(":2:3:" in m for m in g.out.values())
 print("Live order bypasses a partially transmitted repair page passed")
+
+def receive_stats(vm):
+    vm.execute('fire(nil,"PLAYER_LOGOUT")')
+    return vm.globals().CraftsmensTerraceDB.report.split("B5 pending = ")[1].splitlines()[0]
+
+writer=guild_client("Writer")
+writer.execute('create(10,string.rep("a",110)); settle()')
+messages=list(writer.globals().out.values())
+first=next(m for m in messages if ":E~" in m)
+parts=[m for m in messages if m.split(":",4)[:4]==first.split(":",4)[:4]]
+assert len(parts)>1
+reader=guild_client("Reader")
+receiver=reader.globals()
+for _ in range(2):
+    deliver(receiver,parts[-1],"Writer")
+assert receive_stats(reader).startswith("1 ")
+receiver.step(91)
+assert receive_stats(reader)=="0   Limited = 0   Invalid = 0   Expired = 1"
+for m in reversed(parts):
+    deliver(receiver,m,"Writer")
+reader.execute("assert(#ledger().orders==1 and ledger().orders[1].qty==10)")
+receiver.cmd("clearlogs")
+for _ in range(50):
+    deliver(receiver,header,"Supplier")
+assert receive_stats(reader)=="0   Limited = 2   Invalid = 0   Expired = 0"
+receiver.step(1)
+deliver(receiver,header,"Supplier")
+assert "Limited = 2 " in receive_stats(reader)
+print("B5 duplicate fragments, expiry, reversed delivery, burst allowance and refill passed")
+
+reader=guild_client("Reader")
+receiver=reader.globals()
+for i in range(9):
+    writer.execute('out={}; create(1,string.rep("b",110)); settle()')
+    event=next(m for m in writer.globals().out.values() if ":E~" in m)
+    assert event.split(":")[5]!="1"
+    deliver(receiver,event,"Writer")
+assert receive_stats(reader).startswith("8   Limited = 1 ")
+deliver(receiver,header,"Supplier")
+assert receive_stats(reader).startswith("8   Limited = 1 ")
+receiver.step(91)
+assert receive_stats(reader)=="0   Limited = 1   Invalid = 0   Expired = 8"
+print("B5 per-sender pending limit and cleanup passed")
 
 # Keep the events that close orders even when the rendered cache is gone.
 for finish in ("cancel","complete"):

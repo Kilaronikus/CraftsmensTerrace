@@ -1,8 +1,19 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.4.1c** shares new orders and comments automatically over GUILD.
+Version **0.4.2** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
+
+## B5 diagnostics
+
+**Pending** counts incomplete messages. Each sender can occupy eight of the
+64 slots. Single-fragment messages skip this queue. The receiver allows a
+burst of 48 fragments per sender and replenishes 12 per second.
+**Limited** counts fragments dropped at either limit. **Invalid** records
+validation or processing errors. **Expired** counts incomplete messages
+discarded after 90 seconds. Use `/cterrace clearlogs` to reset counters and
+`/cterrace sync` to request another sync if orders are missing.
+These limits do not authenticate senders or verify officer privileges.
 
 ## Install
 

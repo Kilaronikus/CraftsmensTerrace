@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.4.1c | Forever 16001
+Craftsmen's Terrace 0.4.2 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -114,6 +114,10 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.4.2 - per-sender B5 receive limits and fragment diagnostics.
+Pending counts incomplete messages. Limited counts rate or queue drops.
+Invalid counts processing errors. Expired counts 90-second assembly timeouts.
+Use /cterrace sync to retry synchronization and /cterrace clearlogs to reset counters.
 Changelog 0.4.1c - stable New Order layout with a reason when Materials is disabled.
 Search now combines gathering, crafting and reagent-use labels.
 Changelog 0.4.1b - Materials matches the drag dialog height. Scroll after three rows.

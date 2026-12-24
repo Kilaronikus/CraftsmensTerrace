@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.9.0"
+local prefix, version = "CTerrace01", "0.9.1"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -15,7 +15,7 @@ local sendResults = Enum and Enum.SendAddonMessageResult
 local defaultPrefix = { Success = 0, DuplicatePrefix = 1, InvalidPrefix = 2, MaxPrefixes = 3 }
 local L = { title = "Craftsmen's Terrace", copy = "Ctrl+C to copy  |  Esc to close",
   hint = "/cterrace ping   /cterrace users   /cterrace test   /cterrace sync" }
-local loc={mode="enUS",names={},spells={},queue={},seen={},head=1}
+local loc={mode="enUS",names={},spells={},queue={},seen={},head=1,translations=0}
 local function T(key)
     return loc.words and loc.words[key] or key
 end
@@ -1229,8 +1229,7 @@ function loc.start()
                 if s and #s<=320 and not s:find("[|%c]") and s:find("[\208\209\210]") and s~=e.title then
                     loc.spells[id]=s
                     loc.repaint=loc.repaint or GetTime()+.6
-                    revision=revision+1
-                    net.rankDirty=true
+                    loc.translations=loc.translations+1
                 end
             end)
         end)
@@ -1238,16 +1237,18 @@ function loc.start()
 end
 
 
+local specialCaps={["Є"]="є",["І"]="і",["Ї"]="ї",["Ґ"]="ґ",["Ё"]="ё"}
+local function lowerCyrillic(c)
+    local b=c:byte(2)
+    if c:byte(1)==208 and b>=144 and b<=175 then
+        return b<160 and string.char(208,b+32) or string.char(209,b-32)
+    end
+    return specialCaps[c] or c
+end
 local function searchLower(text)
     -- Lua 5.1 lower() can leave UTF-8 capitals unchanged.
     local ascii=text:gsub("[A-Z]",string.lower)
-    return (ascii:gsub("[\208\210][\128-\191]",function(c)
-        local b=c:byte(2)
-        if c:byte(1)==208 and b>=144 and b<=175 then
-            return b<160 and string.char(208,b+32) or string.char(209,b-32)
-        end
-        return ({["Є"]="є",["І"]="і",["Ї"]="ї",["Ґ"]="ґ"})[c] or c
-    end))
+    return (ascii:gsub("[\208\210][\128-\191]",lowerCyrillic))
 end
 local uaPending={}
 -- Active orders bypass the catalog backlog. Deduplicate by order and item,
@@ -1334,7 +1335,7 @@ local function probeUA(id,quiet,job)
         local e=readItem(id)
         if e and uaNames[id]~=line then
             uaNames[id]=line
-            revision=revision+1
+            loc.translations=loc.translations+1
             loc.repaint=loc.repaint or GetTime()+.6
         end
         finish(title.."  →  "..line..(e and "  [search]" or "  [display only]"),"data")
@@ -1497,17 +1498,26 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
         if not user or q=="" then menu:Hide() return end
         if indexed~=revision then rebuild() end
         local ranks={{},{},{},{}}
+        local word=" "..q
         for _,key in ipairs(keys) do
-            local label=searchLower(index[key].title)
-            local alias=index[key].spellID and loc.spells[index[key].spellID] or uaNames[index[key].id]
-            if alias then
-                local translated=searchLower(alias)
-                if translated:find(q,1,true) then label=translated end
+            -- Search entries belong to this dialog, never to SavedVariables.
+            -- A new tooltip translation updates one alias without a bag scan.
+            local entry=index[key]
+            entry.folded=entry.folded or searchLower(entry.title)
+            local alias=entry.spellID and loc.spells[entry.spellID] or uaNames[entry.id]
+            if alias~=entry.alias then
+                entry.alias=alias
+                entry.translated=alias and searchLower(alias)
             end
-            local pos=label:find(q,1,true)
+            local label=entry.translated
+            local pos=label and label:find(q,1,true)
+            if not pos then
+                label=entry.folded
+                pos=label:find(q,1,true)
+            end
             if pos then
-                local rank=label==q and 1 or pos==1 and 2 or label:find(" "..q,1,true) and 3 or 4
-                table.insert(ranks[rank],index[key])
+                local rank=label==q and 1 or pos==1 and 2 or label:find(word,1,true) and 3 or 4
+                table.insert(ranks[rank],entry)
             end
         end
         matches,offset,selected={},0,1
@@ -3035,7 +3045,7 @@ do
             process(name,peer,table.concat(p.parts),sender)
         end
     end
-    local elapsed=0
+    local elapsed,nextIdentity=0,0
     frame:SetScript("OnUpdate",function(_,dt)
         elapsed=elapsed+dt
         if elapsed<.1 then return end
@@ -3047,7 +3057,14 @@ do
             if t>=nextCheck then nextCheck=t+3 net.activate() end
             return
         end
-        if scope~=identity() then net.activate() return end
+        -- Guild events switch scopes immediately. Skip only idle polling;
+        -- outbound work still checks the current guild before dispatch.
+        if t>=nextIdentity or queue[1] or #waiting>0 or t>=nextCheck or t>=nextSweep then
+            if scope~=identity() then net.activate() return end
+            nextIdentity=t+1
+        elseif t<cleanupAt and not next(claims) and not next(packets) then
+            return
+        end
         if t>=nextSweep then
             nextSweep=t+3600
             for root,expires in pairs(due) do
@@ -4387,7 +4404,7 @@ function book.window(w,open,mode,highlightTab)
     end
     local lastChange,lastRevision
     build=function(reset,newSelection)
-        lastChange,lastRevision=book.change,revision
+        lastChange,lastRevision=book.change,revision+loc.translations
         local q=searchLower(search:GetText() or ""):match("^%s*(.-)%s*$")
         local filters,recipes,covered,skills={},{},{},{}
         local function addFilter(key,label)
@@ -4454,7 +4471,7 @@ function book.window(w,open,mode,highlightTab)
         left(T(mode),options,false)
         local items,selected={},nil
         for _,row in ipairs(sorted(recipes)) do
-            local matches=searchLower(row.label):find(q,1,true) or searchLower(row.item.title):find(q,1,true)
+            local matches=q=="" or searchLower(row.label):find(q,1,true) or searchLower(row.item.title):find(q,1,true)
             if not matches and mode=="Craftsmen" then
                 for _,person in ipairs(row.people) do
                     if person.name:lower():find(q,1,true) or person.label:lower():find(q,1,true) then matches=true break end
@@ -4502,7 +4519,7 @@ function book.window(w,open,mode,highlightTab)
         local t=GetTime()
         if t<nextPaint then return end
         nextPaint=t+.3
-        if lastChange~=book.change or lastRevision~=revision or t>=nextActivity then
+        if lastChange~=book.change or lastRevision~=revision+loc.translations or t>=nextActivity then
             nextActivity=t+15
             build(false)
         end
@@ -4737,7 +4754,7 @@ function book.workshop(w,data,open,refresh)
         page.dirty=nil
         local work=book.workload(data,include:GetChecked())
         page.work=work
-        seen,lastRevision,waiting=book.change,revision,work.waiting>0
+        seen,lastRevision,waiting=book.change,revision+loc.translations,work.waiting>0
         local rows,key=selection(work)
         if key~=signature then confirm=nil end
         signature=key
@@ -4775,7 +4792,7 @@ function book.workshop(w,data,open,refresh)
         local t=GetTime()
         if t<nextUpdate then return end
         nextUpdate=t+.5
-        if page.dirty or seen~=book.change or lastRevision~=revision or waiting then
+        if page.dirty or seen~=book.change or lastRevision~=revision+loc.translations or waiting then
             paint()
         end
     end)

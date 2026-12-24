@@ -437,13 +437,42 @@ stamp=stamp+1; board:OnUpdate(1)
 assert(slots[1].clock.text=="01:24:16")
 slots[1]:OnEnter()
 assert(slots[7].glow.visible and slots[13].glow.visible and not slots[2].glow.visible)
-slots[1]:OnLeave()
+local setOwner,isOwned,hide=GameTooltip.SetOwner,GameTooltip.IsOwned,GameTooltip.Hide
+local mouseOver=slots[1].IsMouseOver
+slots[1].IsMouseOver=function() return true end
+function GameTooltip:SetOwner(owner) self.testOwner=owner end
+function GameTooltip:IsOwned(owner) return self.testOwner==owner end
+function GameTooltip:Hide() self.visible=false self.testOwner=nil end
+slots[1]:OnEnter()
+assert(GameTooltip:IsOwned(slots[1]) and GameTooltip.visible)
+assert(slots[7].glow.visible and slots[13].glow.visible)
 slots[1]:OnMouseWheel(-1)
 assert(slots[1].order.id=="0128" and slots[7].order.id=="0127-1")
+assert(GameTooltip.text:find("Healing Potion",1,true))
+assert(slots[1].glow.visible and not slots[7].glow.visible and not slots[13].glow.visible)
 slots[1]:OnMouseWheel(-1); slots[1]:OnMouseWheel(-1)
 assert(slots[5].order.id=="0134" and slots[6].order.spellID==20034)
 buttons["Hide Samples"]:OnClick()
-for _,c in ipairs(slots) do assert(not c.visible and not c.order) end
+assert(not GameTooltip.visible and not GameTooltip:IsOwned(slots[1]))
+for _,c in ipairs(slots) do assert(not c.visible and not c.order and not c.glow.visible) end
+-- A tooltip claimed by another widget is not ours to hide.
+buttons["Show Samples"]:OnClick()
+slots[1]:OnEnter()
+GameTooltip:SetOwner(board)
+slots[1]:OnLeave()
+assert(GameTooltip:IsOwned(board) and GameTooltip.visible)
+slots[1]:OnEnter()
+GameTooltip:SetOwner(board)
+cmd('')
+assert(not board.visible and GameTooltip:IsOwned(board) and GameTooltip.visible)
+for _,c in ipairs(slots) do assert(not c.glow.visible) end
+cmd('')
+buttons["Hide Samples"]:OnClick()
+assert(GameTooltip:IsOwned(board) and GameTooltip.visible)
+for _,c in ipairs(slots) do assert(not c.glow.visible) end
+GameTooltip:Hide()
+GameTooltip.SetOwner,GameTooltip.IsOwned,GameTooltip.Hide=setOwner,isOwned,hide
+slots[1].IsMouseOver=mouseOver
 cmd(''); assert(not board.visible); cmd(''); assert(board.visible)
 assert(CraftsmensTerraceDB.preview.hidden)
 """)
@@ -886,6 +915,20 @@ mixed.execute("""
 assert(slots[7].order.count==2 and slots[7].order.qty==50)
 slots[7]:OnMouseUp("LeftButton")
 assert(slots[8].order.qty==35 and slots[9].order.qty==15)
+local group
+for _,e in ipairs(elements) do
+    if e.kind=="CheckButton" and e.parent==board and e.px==289 then group=e end
+end
+assert(group)
+local owned
+function GameTooltip:SetOwner(owner) owned=owner end
+function GameTooltip:IsOwned(owner) return owned==owner end
+slots[7]:OnEnter()
+assert(GameTooltip.text:find("50",1,true))
+group:SetChecked(false); group:OnClick()
+assert(not slots[7].order.members)
+assert(GameTooltip:IsOwned(slots[7]) and GameTooltip.text:find(tostring(slots[7].order.qty),1,true))
+assert(slots[7].glow.visible)
 """)
 print("FIFO by active stage, reload, release, identity and nested grouping passed")
 # Separate clients with independent clocks, frame trees and SavedVariables.

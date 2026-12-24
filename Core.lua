@@ -5555,9 +5555,10 @@ local function createBoard()
         GameTooltip:SetOwner(card,"ANCHOR_RIGHT")
         paintTooltip(card,now())
     end
-    local function leave()
+    local function leave(card)
+        if card and card~=hover then return end
+        if hover and GameTooltip:IsOwned(hover) then GameTooltip:Hide() end
         hover=nil
-        GameTooltip:Hide()
         highlight(nil)
     end
     local trustColors={
@@ -5626,7 +5627,6 @@ local function createBoard()
                 c:Show()
             else c:Hide() end
         end
-        tick()
     end
     local ghost=CreateFrame("Frame",nil,w)
     ghost:SetFrameLevel(w:GetFrameLevel()+10)
@@ -5691,6 +5691,7 @@ local function createBoard()
             leave()
             col.offset = col.offset-delta
             render(col)
+            tick()
             for _,c in ipairs(col.slots) do
                 if c.order and c:IsMouseOver() then enter(c) break end
             end
@@ -5827,6 +5828,20 @@ local function createBoard()
             end
             render(col)
         end
+        -- Rows are pooled: scrolling or filtering can replace the order under
+        -- a stationary pointer without firing the card's OnEnter/OnLeave.
+        if hover then
+            local owned=GameTooltip:IsOwned(hover)
+            if hover.order and owned then
+                highlight(hover.order.root)
+            else
+                if owned then GameTooltip:Hide() end
+                hover=nil
+                highlight(nil)
+            end
+        end
+        -- One timer/status repaint after all three columns have committed.
+        tick()
         toggle:SetText(prefs.hidden and B.display or B.hide)
 
     end
@@ -5864,9 +5879,7 @@ local function createBoard()
         stopDrag(true)
         quantityMask:Hide()
         mask:Hide()
-        for _,c in ipairs(cards) do
-            if GameTooltip:IsOwned(c) then leave() break end
-        end
+        leave()
     end)
     alerts.clear()
     refresh()

@@ -1,6 +1,8 @@
-Craftsmen's Terrace 0.8.0 | Forever 16001
+Craftsmen's Terrace 0.9.0 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
+Gear tab: select Automatic, English, Ukrainian or Russian, then /reload.
+Ukrainian item search builds gradually with optional UALLF. Native names still work.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
 Drag it around the rim. /cterrace minimap reset restores the default position.
 Settings (gear tab) saves notifications per character. New work alerts start

@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.8.0','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.0','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.8.0','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.0','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.8.0'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.9.0'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':6'
 b.cmd('users')
-assert 'Alice-Forever  v0.8.0 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.9.0 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.8.0' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.9.0' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -889,11 +889,12 @@ assert(slots[8].order.qty==35 and slots[9].order.qty==15)
 """)
 print("FIFO by active stage, reload, release, identity and nested grouping passed")
 # Separate clients with independent clocks, frame trees and SavedVariables.
-def guild_client(player, saved=None, closed=False, realm='Forever', server='123', elapsed=0):
+def guild_client(player, saved=None, closed=False, realm='Forever', server='123', elapsed=0, setup=""):
     vm=run("return 0","return true",True,False,saved)
     g=vm.globals()
     g.player,g.realm,g.server=player,realm,server
     g.initialTime=elapsed
+    if setup: vm.execute(setup)
     before,after=ui.split("cmd('')",1)
     vm.execute(before+"""
     function UnitName() return player end
@@ -950,6 +951,55 @@ def pump(clients,ticks=32,drop=None):
                     if not drop or not drop(g.player,other.globals().player,msg):
                         deliver(other.globals(),msg,g.player)
             g.out=vm.table()
+
+# Local UI names must never replace the title in the guild ledger.
+uallf_mock="""
+C_AddOns={IsAddOnLoaded=function(n) return n=="UALLF" end,
+ GetAddOnMetadata=function() return "1.0" end}
+"""
+ua=guild_client("Sarinn",dict(uaCache=dict(key="enUS/old",items={929:"Old"},spells={}),
+    catalog=dict(enUS=dict(i929=dict(id=929,title="Healing Potion",icon=123,orderable=True)))),setup=uallf_mock)
+ua.execute("""
+local db=CraftsmensTerraceDB
+assert(db.uaCache.key=="enUS/1.0" and not db.uaCache.items[929])
+C_Item={GetItemInfo=function(id) if id==929 then return itemInfo("Healing Potion",929,123) end end}
+ItemRefTooltipTextLeft1={GetText=api.GetText,SetText=api.SetText}
+ItemRefTooltip=CreateFrame("GameTooltip")
+function ItemRefTooltip:SetOwner() end
+function ItemRefTooltip:ClearLines() end
+function ItemRefTooltip:SetItemByID(id)
+ self.id=id
+ ItemRefTooltipTextLeft1:SetText("Зілля Зцілення")
+end
+function ItemRefTooltip:GetItem() return "Healing Potion","item:"..self.id end
+step(3)
+assert(not ItemRefTooltip.id)
+ItemRefTooltip:Hide()
+step(.5)
+assert(db.uaCache.items[929]=="Зілля Зцілення")
+buttons["+ Замовлення"]:OnClick()
+for _,s in ipairs({"Healing","ЗІЛЛЯ"}) do
+ fields[1]:SetText(s); fields[1]:OnTextChanged(true)
+ local found
+ for _,e in ipairs(elements) do
+  if e.entry and e.entry.id==929 and e.label and e:IsShown() then
+   assert(e.label.text=="Зілля Зцілення")
+   e:OnClick(); found=true; break
+  end
+ end
+ assert(found,s)
+end
+buttons["Замовити"]:OnClick()
+assert(slots[1].order.item=="Healing Potion" and slots[1].name.text=="Зілля Зцілення")
+board.sideTabs.Settings:OnClick()
+buttons["Автоматично"]:OnClick()
+assert(db.language=="enUS")
+""")
+english=guild_client("Sarinn",snapshot(ua.globals().CraftsmensTerraceDB),setup=uallf_mock)
+english.execute('assert(buttons["+ New Order"] and slots[1].name.text=="Healing Potion")')
+ru=guild_client("Sarinn",setup='function GetLocale() return "ruRU" end')
+ru.execute('assert(buttons["+ Заказ"])')
+print("UALLF queue, cache invalidation, bilingual search, order identity and language overrides passed")
 
 chief=guild_client("Chief")
 reader=guild_client("Reader")
@@ -1377,7 +1427,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.8.0","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.9.0","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1850,8 +1900,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.8.0","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.8.0","0.9.1")+":6","Future")
+deliver(g,"R"+q[1:].replace("0.9.0","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.9.0","0.9.1")+":6","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1889,7 +1939,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.8.0","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.9.0","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')

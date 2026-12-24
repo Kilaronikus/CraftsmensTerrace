@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.8.0"
+local prefix, version = "CTerrace01", "0.9.0"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -15,6 +15,311 @@ local sendResults = Enum and Enum.SendAddonMessageResult
 local defaultPrefix = { Success = 0, DuplicatePrefix = 1, InvalidPrefix = 2, MaxPrefixes = 3 }
 local L = { title = "Craftsmen's Terrace", copy = "Ctrl+C to copy  |  Esc to close",
   hint = "/cterrace ping   /cterrace users   /cterrace test   /cterrace sync" }
+local loc={mode="enUS",names={},spells={},queue={},seen={},head=1}
+local function T(key)
+    return loc.words and loc.words[key] or key
+end
+-- Build just the active UI dictionary. Identifiers in the journal and recipes
+-- never pass through this table.
+function loc.dictionary()
+    if loc.mode=="enUS" then return end
+    loc.words={}
+    for line in ([=[
+Open|Відкриті|Открытые
+In Progress|У роботі|В работе
+Ready|Готові|Готовые
++ New Order|+ Замовлення|+ Заказ
+New Order|Нове замовлення|Новый заказ
+Take Order|Взяти в роботу|Взять заказ
+Mark as Ready|Готово|Готово
+Confirm Receipt|Отримано|Получено
+Confirm Enchant|Підтвердити чари|Подтвердить чары
+Cancel Order|Скасувати|Отменить заказ
+Release Order|Відмовитися|Отказаться
+Back to Work|У роботу|В работу
+No orders|Немає замовлень|Нет заказов
+Guild|Гільдія|Гильдия
+Hide Samples|Сховати зразки|Скрыть образцы
+Show Samples|Зразки|Образцы
+Diagnostics|Діагностика|Диагностика
+Customer|Замовник|Заказчик
+Crafter|Ремісник|Ремесленник
+Completed in|Виконано за|Выполнено за
+Time since posted|Від розміщення|С размещения
+Part of order|Частина замовлення|Часть заказа
+Orders|Замовлення|Заказы
+Settings|Налаштування|Настройки
+Catalog|Каталог|Каталог
+Craftsmen|Ремісники|Ремесленники
+Workshop|Майстерня|Мастерская
+History|Історія|История
+Basket|Кошик|Корзина
+Search|Пошук|Поиск
+Details|Подробиці|Подробности
+My Orders|Мої замовлення|Мои заказы
+Group by Item|За предметом|По предмету
+Your order|Ваше замовлення|Ваш заказ
+Pending|Очікування|Ожидание
+Provisional|Попередньо|Предварительно
+Witnessed|Засвідчено|Засвидетельствовано
+Replicated|Є копія|Есть копия
+Verified|Підтверджено|Подтверждено
+Unverified|Без перевірки|Без проверки
+Conflict|Конфлікт|Конфликт
+Version mismatch|Різні версії|Разные версии
+Ver. mismatch|Різні версії|Разные версии
+Checking...|Перевірка…|Проверка…
+B6 Compatible:|Сумісні B6:|Совместимы B6:
+Replies:|Відповіді:|Ответы:
+Incoming only|Лише вхідні|Только входящие
+No replies|Без відповідей|Нет ответов
+Idle|Без дій|Ожидание
+Guild orders|Замовлення гільдії|Заказы гильдии
+Local orders|Місцеві замовлення|Локальные заказы
+Local|Локально|Локально
+Shared with guild|Видно гільдії|Видно гильдии
+Quantity|Кількість|Количество
+Qty /|К-сть /|Кол-во /
+Applications|Кількість чар|Число чар
+Casts /|Чари /|Чары /
+Comment|Коментар|Комментарий
+Comments|Коментарі|Комментарии
+No comment|Без коментаря|Без комментария
+Total reward|Винагорода|Награда
+Reward|Винагорода|Награда
+Not specified|Не вказано|Не указано
+Guild Order|Для гільдії|Для гильдии
+Personal Order|Особисте|Личный заказ
+Allow partial fulfillment|Дозволити виконання частинами|Разрешить по частям
+Merge with existing order|Додати до наявного|Объединить с текущим
+Item name or enchant • drag an item here|Назва предмета чи чар • перетягніть предмет сюди|Название предмета или чар • перетащите предмет сюда
+Edit Order|Змінити замовлення|Изменить заказ
+Create Order|Замовити|Заказать
+Duplicate|Копіювати|Копировать
+Edit|Змінити|Изменить
+Save|Зберегти|Сохранить
+Close|Закрити|Закрыть
+Confirm|Підтвердити|Подтвердить
+Accept|Прийняти|Принять
+Cancel|Назад|Назад
+Available:|Доступно:|Доступно:
+Remaining in|Залишок у|Остаток в
+Max|Макс.|Макс.
+Take Anyway|Все одно взяти|Всё равно взять
+Order may be outdated|Можливо, замовлення застаріло|Заказ мог устареть
+This order could already be filled or cancelled.|Замовлення вже могли виконати чи скасувати.|Заказ уже могли выполнить или отменить.
+Check the remaining quantity before crafting.|Перед роботою перевірте залишок.|Перед работой проверьте остаток.
+Order changed. Select the card again.|Замовлення змінилося. Відкрийте картку знову.|Заказ изменился. Откройте карточку снова.
+Order changed or action not allowed.|Замовлення змінилося або дію заборонено.|Заказ изменился или действие запрещено.
+Conflicting history. Check with the customer.|Історії різняться. Уточніть у замовника.|Истории различаются. Уточните у заказчика.
+Claim pending. Wait for Provisional before marking Ready.|Зачекайте попереднього підтвердження.|Дождитесь предварительного подтверждения.
+Enter a whole quantity from 1 to|Введіть ціле число від 1 до|Введите целое число от 1 до
+Enter a whole quantity from 1 to 9999.|Введіть ціле число від 1 до 9999.|Введите целое число от 1 до 9999.
+Enter up to 999999 gold and 0–99 silver or copper.|До 999999 золотих і 0–99 срібних чи мідних.|До 999999 золотых и 0–99 серебряных или медных.
+Enter a name and use plain text only.|Введіть назву звичайним текстом.|Введите название обычным текстом.
+Unknown name. Choose a suggestion or drag a bag item.|Оберіть зі списку або перетягніть предмет із сумки.|Выберите из списка или перетащите предмет из сумки.
+Choose a matching suggestion.|Виберіть зі списку.|Выберите из списка.
+Guild orders require officer access.|Потрібні права офіцера.|Нужны права офицера.
+This order belongs to another guild.|Це замовлення іншої гільдії.|Это заказ другой гильдии.
+Confirming receipt archives the selected quantity.|Підтверджена кількість потрапить до архіву.|Подтверждённое количество попадёт в архив.
+Confirm only after the enchant is applied.|Підтвердіть після накладання чар.|Подтвердите после наложения чар.
+Meet in person. Use the non-traded slot for the gear.|Зустріньтеся. Покладіть річ у слот без передачі.|Встретьтесь. Поместите вещь в ячейку без передачи.
+Click again to cancel all|Натисніть знову, щоб скасувати|Нажмите снова, чтобы отменить
+open units.|од. залишку.|ед. остатка.
+Full order only|Лише повністю|Только целиком
+Materials|Матеріали|Материалы
+Materials:|Матеріали:|Материалы:
+Negotiable|За згодою|По договору
+Mixed|Спільно|Совместно
+Incomplete recipe data|Неповний рецепт|Неполный рецепт
+No recipe in guild catalog|Рецепта немає в каталозі|Рецепта нет в каталоге
+Select an item|Оберіть предмет|Выберите предмет
+Enter a valid quantity|Вкажіть кількість|Укажите количество
+Unknown recipe yield|Невідомий вихід|Неизвестный выход
+Need|Потрібно|Нужно
+Bag|У сумці|В сумке
+Short|Бракує|Не хватает
+In bags|У сумках|В сумках
+Incomplete data • estimates only|Неповні дані • приблизний розрахунок|Неполные данные • примерный расчёт
+Bag check for the full batch|Перевірка сумок для всієї партії|Проверка сумок для всей партии
+Per selected quantity|На вибрану кількість|На выбранное количество
+Scroll for more|Гортайте далі|Листайте дальше
+Known craftsmen only|Лише з виконавцями|Только с исполнителями
+Clear|Очистити|Очистить
+All craftsmen|Усі ремісники|Все ремесленники
+All professions|Усі професії|Все профессии
+Items|Предмети|Предметы
+Reagents per cast|Реагенти на чари|Реагенты на чары
+Reagents per craft|Реагенти на виріб|Реагенты на изделие
+Bag / req.|Є / треба|Есть / надо
+No recipe recorded|Рецепт невідомий|Рецепт неизвестен
+Incomplete reagent data|Неповний список реагентів|Неполный список реагентов
+Open a profession to scan recipes.|Відкрийте професію для сканування.|Откройте профессию для сканирования.
+Clear filters to see more items.|Скиньте фільтри, щоб побачити більше.|Сбросьте фильтры, чтобы увидеть больше.
+Alchemy|Алхімія|Алхимия
+Blacksmithing|Ковальство|Кузнечное дело
+Cooking|Кулінарія|Кулинария
+Enchanting|Накладання чар|Наложение чар
+Engineering|Інженерія|Инженерное дело
+First Aid|Перша допомога|Первая помощь
+Fishing|Риболовля|Рыбная ловля
+Herbalism|Травництво|Травничество
+Leatherworking|Чинбарство|Кожевничество
+Mining|Гірництво|Горное дело
+Skinning|Зняття шкур|Снятие шкур
+Tailoring|Кравецтво|Портняжное дело
+Smelting|Виплавка|Выплавка
+No work taken|Немає завдань|Нет работы
+No materials required|Матеріали не потрібні|Материалы не нужны
+Include negotiable materials|Враховувати матеріали за згодою|Учитывать материалы по договору
+Ordered includes your active personal requests.|Замовлено враховує ваші активні особисті замовлення.|Заказано учитывает ваши активные личные заказы.
+Order Missing|Замовити нестачу|Заказать остаток
+Missing|Бракує|Дефицит
+Ordered|Замовлено|Заказано
+Scan the missing recipes to calculate materials.|Відскануйте відсутні рецепти.|Просканируйте недостающие рецепты.
+Confirm personal orders with partial fulfillment and no reward.|Підтвердьте особисті замовлення частинами без оплати.|Подтвердите личные заказы по частям без оплаты.
+Templates|Шаблони|Шаблоны
+Use Add Item or Add to Basket in New Order.|Додайте предмет тут або з нового замовлення.|Добавьте предмет здесь или из нового заказа.
+No saved templates|Немає шаблонів|Нет шаблонов
+Template name|Назва шаблону|Название шаблона
+Add to Basket|До кошика|В корзину
+Add Item|Додати|Добавить
++ Add Item|+ Додати|+ Добавить
+Save Item|Зберегти|Сохранить
+Basket Item|Позиція кошика|Позиция корзины
+Remove|Прибрати|Убрать
+Save Template|Зберегти шаблон|Сохранить шаблон
+Load|Завантажити|Загрузить
+Delete|Видалити|Удалить
+Clear Basket|Очистити кошик|Очистить корзину
+Publish All|Опублікувати все|Опубликовать всё
+Publish first|Опублікувати перші|Опубликовать первые
+Enter a plain template name.|Введіть назву шаблону.|Введите название шаблона.
+Saved template:|Збережено шаблон:|Сохранён шаблон:
+Drafts are private. Publish All shares these orders with your guild.|Чернетки приватні. Після публікації їх побачить гільдія.|Черновики личные. После публикации их увидит гильдия.
+Local mode. Publish All creates local orders only.|Локальний режим. Замовлення побачите лише ви.|Локальный режим. Заказы увидите только вы.
+Basket draft  •  Not published|Чернетка кошика|Черновик корзины
+Personal|Особисте|Личный
+All Orders|Усі замовлення|Все заказы
+My Work|Моя робота|Моя работа
+Guild Orders|Для гільдії|Для гильдии
+All Statuses|Усі стани|Все статусы
+Completed|Виконано|Выполнено
+Canceled|Скасовано|Отменено
+Cancelled|Скасовано|Отменено
+Partial|Частково|Частично
+Posted|Створено|Создано
+Closed|Закрито|Закрыто
+Duration|Тривалість|Длительность
+Status|Стан|Статус
+Order details|Деталі замовлення|Детали заказа
+Reading history...|Читання історії…|Загрузка истории…
+No matching orders|Нічого не знайдено|Ничего не найдено
+No recorded crafter|Виконавця не вказано|Исполнитель не указан
+Summary|Підсумок|Итог
+30 days|30 днів|30 дней
+days|днів|дней
+All time|Увесь час|Всё время
+Previous|Назад|Назад
+Next|Далі|Далее
+Reset Filters|Скинути фільтри|Сбросить фильтры
+Repeat Order|Повторити|Повторить
+Notifications|Сповіщення|Уведомления
+New work|Нові замовлення|Новые заказы
+Disabled|Вимкнено|Отключено
+Matching Orders|Такі самі предмети в роботі|Такие же предметы в работе
+My Professions|Мої професії|Мои профессии
+Include additional quantities|Сповіщати про дозамовлення|Уведомлять о дополнительных заказах
+Known recipes only|Лише відомі рецепти|Только известные рецепты
+Scanned professions|Відскановані професії|Просканированные профессии
+Open a profession to scan your recipes.|Відкрийте професію для сканування рецептів.|Откройте профессию для сканирования рецептов.
+My orders|Мої замовлення|Мои заказы
+A crafter takes my order|Ремісник бере замовлення|Ремесленник берёт заказ
+A crafter releases my order|Ремісник відмовляється|Ремесленник отказывается
+My order is ready|Моє замовлення готове|Мой заказ готов
+Delivery|Канали сповіщень|Каналы уведомлений
+Chat message|Повідомлення в чаті|Сообщение в чате
+Sound effect|Звуковий сигнал|Звуковой сигнал
+Highlight the minimap button|Підсвічувати кнопку мінімапи|Подсветить кнопку мини-карты
+Open Orders to clear the highlight.|Відкрийте замовлення, щоб зняти підсвітку.|Откройте заказы, чтобы убрать подсветку.
+Test Notification|Тест сповіщення|Тест уведомления
+Items and enchants you have in progress.|Предмети й чари, які ви вже взяли в роботу.|Предметы и чары, которые у вас в работе.
+Products of the professions selected below.|Вироби вибраних нижче професій.|Изделия выбранных ниже профессий.
+Your own order updates are controlled separately.|Власні замовлення налаштовуються окремо.|Свои заказы настраиваются отдельно.
+Changes are saved automatically for this character.|Налаштування персонажа збережено.|Настройки персонажа сохранены.
+All delivery methods are disabled.|Усі сповіщення вимкнено.|Все уведомления отключены.
+Guild priority not confirmed|Пріоритет гільдії не підтверджено|Приоритет гильдии не подтверждён
+Direct enchant|Чари на предмет|Чары на предмет
+Order history|Історія замовлення|История заказа
+Seen directly this session. The balance may have changed.|Отримано напряму. Залишок міг змінитися.|Получено напрямую. Остаток мог измениться.
+Pending: wait before crafting.|Зачекайте підтвердження перед роботою.|Дождитесь подтверждения перед работой.
+Concurrent claims can change this quantity after sync.|Одночасні заявки можуть змінити кількість.|Одновременные заявки могут изменить количество.
+Parts • oldest first|Частини • спочатку найстаріші|Части • сначала старые
+Total requested|Замовлено|Заказано
+Received|Отримано|Получено
+parts|част.|част.
+Collapse|Згорнути|Свернуть
+Expand|Розгорнути|Развернуть
+Total:|Разом:|Итого:
+Left-click: Toggle order board|ЛКМ — дошка замовлень|ЛКМ — доска заказов
+Right-click: Diagnostics|ПКМ — діагностика|ПКМ — диагностика
+Drag to move around the minimap|Перетягніть уздовж мінімапи|Перетащите вдоль мини-карты
+Language|Мова|Язык
+Automatic|Автоматично|Автоматически
+Click to collapse this group.|Натисніть, щоб згорнути групу.|Нажмите, чтобы свернуть группу.
+Click to expand this group.|Натисніть, щоб розгорнути групу.|Нажмите, чтобы развернуть группу.
+Sample • resets on reload|Приклад • скидається після /reload|Пример • сбрасывается после /reload
+Split order: use Duplicate to change the item or guild flag.|Створіть копію, щоб змінити предмет або позначку гільдії.|Создайте копию, чтобы изменить предмет или отметку гильдии.
+Your share only   •   Excluded: %d ready, %d pending, %d incomplete recipes|Лише ваша частка   •   Пропущено готових %d, в очікуванні %d, неповних рецептів %d|Только ваша доля   •   Пропущено готовых %d, в ожидании %d, неполных рецептов %d
+Apply with /reload|Застосуйте через /reload|Примените через /reload
+Test notification|Тестове сповіщення|Тестовое уведомление
+requested|замовляє|заказывает
+added|додає|добавляет
+released|повертає|возвращает
+took|бере в роботу|берёт в работу
+marked ready:|позначає готовим:|отмечает готовым:
+Open:|Залишок:|Остаток:
+Prefix error|Помилка префікса|Ошибка префикса
+No guild|Без гільдії|Без гильдии
+Send failed|Помилка передачі|Ошибка отправки
+No full recipe|Неповний рецепт|Неполный рецепт
+Self|Власне|Своё
+Bags|Сумки|Сумки
+Bag check for the customer share|Частка замовника у сумках|Доля заказчика в сумках
+Bag check for the crafter share|Частка ремісника у сумках|Доля мастера в сумках
+Select missing materials. Compatible Open orders will merge.|Виберіть нестачу. Сумісні замовлення об’єднаються.|Выберите недостающее. Совместимые заказы объединятся.
+Click Save Template again to replace the saved list.|Натисніть ще раз для заміни шаблону.|Нажмите ещё раз для замены шаблона.
+Click Load again to replace the current basket.|Натисніть ще раз для заміни кошика.|Нажмите ещё раз для замены корзины.
+Click Delete again to remove the selected template.|Натисніть ще раз для видалення шаблону.|Нажмите ещё раз для удаления шаблона.
+Click Clear Basket again to remove all draft items.|Натисніть ще раз, щоб очистити кошик.|Нажмите ещё раз, чтобы очистить корзину.
+Sync busy or guild changed. Try again shortly.|Синхронізація зайнята або гільдія змінилась. Спробуйте ще.|Синхронизация занята или гильдия сменилась. Повторите позже.
+Use Duplicate to change agreed materials or item.|Скопіюйте замовлення для зміни матеріалів або предмета.|Скопируйте заказ для изменения материалов или предмета.
+Recipe too large. Choose Negotiable.|Завеликий рецепт. Виберіть «За згодою».|Рецепт слишком большой. Выберите «По договору».
+Demo recipes cannot be added to the basket.|Зразки не можна додати до кошика.|Образцы нельзя добавить в корзину.
+Use New Order to try a demo enchant.|Створіть замовлення для пробних чар.|Создайте заказ для пробных чар.
+Turn off My Orders to see sample cards.|Вимкніть «Мої замовлення», щоб побачити зразки.|Отключите «Мои заказы», чтобы увидеть образцы.
+Added to basket:|Додано в кошик:|Добавлено в корзину:
+Waiting for item data. Try again shortly.|Очікуємо дані предмета. Повторіть пізніше.|Ждём данные предмета. Повторите позже.
+This item cannot be supplied to another player.|Предмет не можна передати іншому гравцю.|Предмет нельзя передать другому игроку.
+Total|Разом|Всего
+qty|од.|шт.
+orders|зам.|зак.
+customer|замовник|заказчик
+customers|замовників|заказчиков
+Note|Коментар|Заметка
+more|ще|ещё
+Added|Додано|Добавлено
+Published|Опубліковано|Опубликовано
+Block|Блок|Блок
+Remaining drafts:|Залишилось чернеток:|Осталось черновиков:
+Last change:|Зміна:|Обновлено:
+ago|тому|назад
+Unknown|Невідомо|Неизвестно
+]=]):gmatch("[^\r\n]+") do
+        local key,uk,ru=line:match("^([^|]+)|([^|]+)|([^|]+)$")
+        loc.words[key]=loc.mode=="ukUA" and uk or ru
+    end
+end
 local function say(s) print("|cffedbc66CT|r " .. s) end
 local emblem="Interface\\Icons\\Trade_BlackSmithing"
 local function describe(ok, value, codes)
@@ -63,18 +368,18 @@ local function incoming(list)
     return count
 end
 local function networkStatus()
-    if not registered then return "Prefix error" end
-    if not IsInGuild() then return "No guild" end
-    if failed then return "Send failed" end
-    if token then return "Checking..." end
+    if not registered then return T("Prefix error") end
+    if not IsInGuild() then return T("No guild") end
+    if failed then return T("Send failed") end
+    if token then return T("Checking...") end
     if net.data and replies>0 then
         local compatible=0
         for sender in pairs(peers) do if protocols[sender]=="6" then compatible=compatible+1 end end
-        return "B6 Compatible: "..compatible.."/"..replies
+        return T("B6 Compatible:").." "..compatible.."/"..replies
     end
-    if replies>0 then return "Replies: "..replies end
-    if incoming()>0 then return "Incoming only" end
-    return started and "No replies" or "Idle"
+    if replies>0 then return T("Replies:").." "..replies end
+    if incoming()>0 then return T("Incoming only") end
+    return started and T("No replies") or T("Idle")
 end
 local function officerAccess()
     if not IsInGuild() then return false,"No guild" end
@@ -371,7 +676,7 @@ local function spellInfo(key)
     end
 end
 function B.action(o)
-    if o.spellID and o.stage==3 then return "Confirm Enchant" end
+    if o.spellID and o.stage==3 then return T("Confirm Enchant") end
     return B.actions[o.stage]
 end
 local function orderIcon(o)
@@ -522,9 +827,11 @@ local function addProfession(e,role,profession)
     end
 end
 local gatheredBy={}
+local madeBy={[929]="Alchemy",[3827]="Alchemy",[118]="Alchemy",[858]="Alchemy",[1710]="Alchemy",[3928]="Alchemy",[13446]="Alchemy",[2455]="Alchemy",[3385]="Alchemy",[6149]="Alchemy",[13443]="Alchemy",[13444]="Alchemy"}
+for _,id in ipairs({2840,2841,2842,3575,3576,3577,3859,3860,6037,11371,12359}) do madeBy[id]="Mining" end
 local function professionLabel(e)
     local source=gatheredBy[e.id]
-    if not e.createdBy and not e.usedBy then return source end
+    if not e.createdBy and not e.usedBy then return T(source or madeBy[e.id]) end
     local names,seen={},{}
     if source then names[1],seen[source]=source,true end
     local function append(roles)
@@ -538,8 +845,10 @@ local function professionLabel(e)
             names[#names+1],seen[name]=name,true
         end
     end
+    if not e.createdBy and madeBy[e.id] then append({[madeBy[e.id]]=true}) end
     append(e.createdBy)
     append(e.usedBy)
+    for i,n in ipairs(names) do names[i]=T(n) end
     if #names<2 then return names[1] end
     return names[1].."/"..names[2]..(#names>2 and (" +"..(#names-2)) or "")
 end
@@ -552,6 +861,7 @@ local function remember(id,title,icon,spell)
     end
     e.title,e.icon=title,icon or e.icon
     if spell then e.spellID=id else e.id=id e.orderable=true pending[id]=nil end
+    if loc.enqueue then loc.enqueue(e) end
     catalog[key]=e
     return e
 end
@@ -842,6 +1152,173 @@ gatheringSource("Herbalism",{
 gatheringSource("Fishing",{
     6291,6303,6289,6361,6308,6362,6358,6359,8365,13754,13755,13756,13758,13759,13760,13888,13889,13893})
 
+-- UALLF only translates Blizzard's own tooltip frames. Probe one idle item
+-- at a time. Observe actual spell tooltips without taking over GameTooltip.
+local uaNames=loc.names
+function loc.enqueue(e)
+    if not loc.enabled or not e or e.spellID or not e.orderable then return end
+    local id=e.id
+    if not id or uaNames[id] or loc.seen[id] then return end
+    loc.seen[id]=true
+    loc.queue[#loc.queue+1]=id
+end
+function loc.display(o)
+    local id=o.itemID or (type(o.id)=="number" and o.id)
+    local spell=o.spellID
+    local e=spell and catalog["s"..spell] or id and catalog["i"..id]
+    local title=o.title or o.item or o.name
+    if o.sample then return title end
+    if e then loc.enqueue(e) end
+    -- A recipe can carry only a short label ("Crusader"). Keep the full order title.
+    return (spell and loc.spells[spell]) or (id and uaNames[id]) or (not spell and e and e.title) or title
+end
+function loc.start()
+    if loc.started then return end
+    loc.started=true
+    loc.preference=db.language
+    local api=C_AddOns or {}
+    local loaded=query(api.IsAddOnLoaded or IsAddOnLoaded,"UALLF")
+    local auto=GetLocale()=="ruRU" and "ruRU" or loaded and "ukUA" or "enUS"
+    loc.mode=({enUS="enUS",ukUA="ukUA",ruRU="ruRU"})[db.language] or auto
+    loc.dictionary()
+    B.preview=T("Local orders").."  |  "..T("Guild")..": "
+    for k,v in pairs(B) do
+        if type(v)=="string" then B[k]=T(v) end
+    end
+    for _,list in ipairs({B.columns,B.actions,B.secondary}) do
+        for i,key in ipairs(list) do list[i]=T(key) end
+    end
+    if loc.mode~="ukUA" or not loaded then return end
+    local ver=query(api.GetAddOnMetadata or GetAddOnMetadata,"UALLF","Version")
+    local key=GetLocale().."/"..tostring(ver)
+    local cache=db.uaCache
+    if not ver or type(cache)~="table" or cache.key~=key or type(cache.items)~="table" or type(cache.spells)~="table" then
+        cache={key=key,items={},spells={}}
+        db.uaCache=cache
+    end
+    uaNames,loc.spells=cache.items,cache.spells
+    loc.names=uaNames
+    loc.enabled=true
+    loc.next=GetTime()+2
+    for _,e in pairs(catalog) do loc.enqueue(e) end
+    local post=TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
+    local kind=Enum and Enum.TooltipDataType and Enum.TooltipDataType.Spell
+    if post and kind then
+        pcall(post,kind,function(tip,info)
+            if tip~=GameTooltip or not info then return end
+            pcall(function()
+                local id=info.id
+                local e=type(id)=="number" and catalog["s"..id]
+                if not e or loc.spells[id] then return end
+                local s=GameTooltipTextLeft1:GetText()
+                if s and #s<=320 and not s:find("[|%c]") and s:find("[\208\209\210]") and s~=e.title then
+                    loc.spells[id]=s
+                    loc.repaint=loc.repaint or GetTime()+.6
+                    revision=revision+1
+                    net.rankDirty=true
+                end
+            end)
+        end)
+    end
+end
+
+
+local function searchLower(text)
+    -- Lua 5.1 lower() can leave UTF-8 capitals unchanged.
+    local ascii=text:gsub("[A-Z]",string.lower)
+    return (ascii:gsub("[\208\210][\128-\191]",function(c)
+        local b=c:byte(2)
+        if c:byte(1)==208 and b>=144 and b<=175 then
+            return b<160 and string.char(208,b+32) or string.char(209,b-32)
+        end
+        return ({["Є"]="є",["І"]="і",["Ї"]="ї",["Ґ"]="ґ"})[c] or c
+    end))
+end
+local uaPending={}
+local function probeUA(id,quiet)
+    if uaPending[id] then return end
+    local tip=ItemRefTooltip
+    if not tip or not (tip.SetItemByID or tip.SetHyperlink) then return say("ItemRefTooltip unavailable.") end
+    if tip:IsShown() then return say("Close the item link tooltip first.") end
+    if InCombatLockdown and InCombatLockdown() then return say("Try again after combat.") end
+    if IsShiftKeyDown and IsShiftKeyDown() then return say("Release Shift and try again.") end
+    local function read(linkHint)
+        tip:SetOwner(UIParent,"ANCHOR_NONE")
+        tip:ClearLines()
+        if linkHint and tip.SetHyperlink then tip:SetHyperlink(linkHint)
+        elseif tip.SetItemByID then tip:SetItemByID(id) else tip:SetHyperlink("item:"..id) end
+        local _,link=tip:GetItem()
+        local actual=link and tonumber(link:match("item:(%d+)"))
+        if not actual and tip.GetTooltipData then
+            local info=tip:GetTooltipData()
+            actual=info and info.id
+        end
+        if actual~=id then return nil,"Tooltip item ID unavailable or mismatched." end
+        local line=ItemRefTooltipTextLeft1:GetText()
+        if not line or line=="" then return nil,"Tooltip title unavailable." end
+        line=line:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+        if #line<=320 and not line:find("[|%c]") then return line end
+    end
+    local tag="Item "..id.."  "
+    local delays={.15,.35,.75,1.5,2.5}
+    local tries=0
+    local function attempt()
+        tries=tries+1
+        local function finish(message)
+            uaPending[id]=nil
+            if quiet then loc.busy=false else say(tag..message) end
+        end
+        local function retry(reason)
+            if not delays[tries] or not (C_Timer and C_Timer.After) then return finish(reason) end
+            C_Timer.After(delays[tries],attempt)
+        end
+        if tip:IsShown() or (InCombatLockdown and InCombatLockdown()) or (IsShiftKeyDown and IsShiftKeyDown()) then
+            return retry("Tooltip busy, in combat or Shift held.")
+        end
+        local title,link=itemDetails(id)
+        if not title then
+            if tries==1 and C_Item and C_Item.RequestLoadItemDataByID then
+                pcall(C_Item.RequestLoadItemDataByID,id)
+            end
+            local cached=catalog["i"..id]
+            title=cached and cached.orderable and cached.title
+            if not title then return retry("Item info unavailable after retries.") end
+        end
+        local ok,line,reason=pcall(read,tries>1 and (link or "item:"..id))
+        tip:Hide()
+        if not ok or not line then return retry(reason or "Tooltip read failed.") end
+        if title==line or not line:find("[\208\209\210]") then
+            if not quiet and tries<3 then return retry(title.."  (no translation)") end
+            if not quiet then uaNames[id]=nil end
+            return finish(title.."  (no translation)")
+        end
+        local e=readItem(id)
+        if e and uaNames[id]~=line then
+            uaNames[id]=line
+            revision=revision+1
+            loc.repaint=loc.repaint or GetTime()+.6
+        end
+        finish(title.."  →  "..line..(e and "  [search]" or "  [display only]"))
+    end
+    uaPending[id]=true
+    attempt()
+end
+function loc.step(t)
+    if not loc.enabled or loc.busy or t<loc.next then return end
+    local id=loc.queue[loc.head]
+    if not id then return end
+    loc.next=t+.2
+    local tip=ItemRefTooltip
+    if not tip or not (tip.SetItemByID or tip.SetHyperlink) then return end
+    if tip:IsShown() or (InCombatLockdown and InCombatLockdown()) or (IsShiftKeyDown and IsShiftKeyDown()) then return end
+    loc.head=loc.head+1
+    if loc.head>#loc.queue then loc.queue,loc.head={},1 end
+    if not uaNames[id] and not uaPending[id] and catalog["i"..id] then
+        loc.busy=true
+        probeUA(id,true)
+    end
+end
+
 local function itemSearch(f,name,qty,note,data,examples,warning)
     local menu=CreateFrame("Frame",nil,f)
     menu:SetPoint("TOPLEFT",name,"BOTTOMLEFT",-5,-1)
@@ -924,7 +1401,7 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
             b.entry=e
             if e then
                 b.icon:SetTexture(e.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-                b.label:SetText(e.title)
+                b.label:SetText(loc.display(e))
                 local profession=e.profession
                 if e.spellID and byTitle[e.title:lower()]==false then profession="Spell #"..e.spellID end
                 b.trade:SetText(profession or "")
@@ -967,12 +1444,17 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
     end
     local function suggest(self,user)
         if user then picked=nil end
-        local q=self:GetText():lower():match("^%s*(.-)%s*$")
+        local q=searchLower(self:GetText()):match("^%s*(.-)%s*$")
         if not user or q=="" then menu:Hide() return end
         if indexed~=revision then rebuild() end
         local ranks={{},{},{},{}}
         for _,key in ipairs(keys) do
-            local label=index[key].title:lower()
+            local label=searchLower(index[key].title)
+            local alias=index[key].spellID and loc.spells[index[key].spellID] or uaNames[index[key].id]
+            if alias then
+                local translated=searchLower(alias)
+                if translated:find(q,1,true) then label=translated end
+            end
             local pos=label:find(q,1,true)
             if pos then
                 local rank=label==q and 1 or pos==1 and 2 or label:find(" "..q,1,true) and 3 or 4
@@ -1022,7 +1504,7 @@ local function itemSearch(f,name,qty,note,data,examples,warning)
         local label=item:lower()
         if picked and picked.title:lower()==label then return picked end
         local match=byTitle and byTitle[label]
-        if match==false then return nil,"Choose a matching suggestion." end
+        if match==false then return nil,T("Choose a matching suggestion.") end
         return match
     end,menu
 end
@@ -1204,15 +1686,15 @@ function alerts.live(e,meta,applied)
             if part.root==e.root and part.stage==1 then available=available+part.qty end
         end
         if available>0 then
-            alerts.send(p,e.actor..(kind=="EDIT" and " added " or " requested ")..o.item.." ×"..delta..
-                "  •  Open: "..available..suffix)
+            alerts.send(p,e.actor..(kind=="EDIT" and " "..T("added").." " or " "..T("requested").." ")..loc.display(o).." ×"..delta..
+                "  •  "..T("Open:").." "..available..suffix)
         end
     elseif meta.ownerGUID==UnitGUID("player") and p[kind] then
-        local verb=({TAKE=" took ",RELEASE=" released ",READY=" marked ready: "})[kind]
+        local verb=({TAKE=" "..T("took").." ",RELEASE=" "..T("released").." ",READY=" "..T("marked ready:").." "})[kind]
         if not verb then return end
         for _,o in ipairs(net.data.orders) do
             if o.root==e.root then
-                alerts.send(p,e.actor..verb..o.item.." ×"..applied..suffix)
+                alerts.send(p,e.actor..verb..loc.display(o).." ×"..applied..suffix)
                 return
             end
         end
@@ -2510,6 +2992,7 @@ do
         elapsed=0
         if not db then return end
         local t=GetTime()
+        loc.step(t)
         if not data then
             if t>=nextCheck then nextCheck=t+3 net.activate() end
             return
@@ -2656,7 +3139,7 @@ local function quantityDialog(w,data,examples,refresh)
     local function sync(n,typing)
         if busy or not order then return end
         if not n then
-            message:SetText("Enter a whole quantity from 1 to "..limit..".")
+            message:SetText(T("Enter a whole quantity from 1 to").." "..limit..".")
             return
         end
         busy=true
@@ -2665,20 +3148,20 @@ local function quantityDialog(w,data,examples,refresh)
         slider:SetValue(n)
         supply:update({itemID=order.itemID,spellID=order.spellID},n)
         local value=(order.reward or 0)>0 and ("   •   "..money(rewardShare(order,n))) or ""
-        message:SetText("Remaining in "..B.columns[stage]..": "..(limit-n)..value)
+        message:SetText(T("Remaining in").." "..B.columns[stage]..": "..(limit-n)..value)
         busy=false
     end
     input:SetScript("OnTextChanged",function(_,user) if user then sync(read(),true) end end)
     slider:SetScript("OnValueChanged",function(_,n) sync(n) end)
     button(f,66,106,34,"-",function() sync((read() or 1)-1) end)
     button(f,199,106,34,"+",function() sync((read() or 0)+1) end)
-    button(f,239,106,61,"Max",function() sync(limit) end)
+    button(f,239,106,61,T("Max"),function() sync(limit) end)
     local caution=merchantFrame(mask,366,210)
-    textAt(caution,"GameFontNormalLarge",10,15,346,"CENTER"):SetText("Order may be outdated")
+    textAt(caution,"GameFontNormalLarge",10,15,346,"CENTER"):SetText(T("Order may be outdated"))
     local summary=textAt(caution,"GameFontNormal",16,55,334,"CENTER")
     local checked=textAt(caution,"GameFontHighlightSmall",16,80,334,"CENTER")
-    textAt(caution,"GameFontHighlight",12,106,342,"CENTER"):SetText("This order could already be filled or cancelled.")
-    textAt(caution,"GameFontHighlightSmall",12,127,342,"CENTER"):SetText("Check the remaining quantity before crafting.")
+    textAt(caution,"GameFontHighlight",12,106,342,"CENTER"):SetText(T("This order could already be filled or cancelled."))
+    textAt(caution,"GameFontHighlightSmall",12,127,342,"CENTER"):SetText(T("Check the remaining quantity before crafting."))
     local pending
     local function commit(o,first,n,confirmed)
         local trust=net.trust(o)
@@ -2686,11 +3169,11 @@ local function quantityDialog(w,data,examples,refresh)
             (trust=="Unverified" or trust=="Conflict" or trust=="Version mismatch") then
             pending={order=o,n=n}
             mask.root=o.root
-            summary:SetText(o.customer.."   •   "..n.." × "..o.item)
+            summary:SetText(o.customer.."   •   "..n.." × "..loc.display(o))
             if trust=="Version mismatch" then
                 checked:SetText("Customer v"..net.mismatch(o).." uses an incompatible board.")
             else
-                checked:SetText(trust=="Conflict" and "Conflicting history. Check with the customer." or net.lastCheck(o))
+                checked:SetText(trust=="Conflict" and T("Conflicting history. Check with the customer.") or net.lastCheck(o))
             end
             input:ClearFocus()
             f:Hide()
@@ -2701,13 +3184,13 @@ local function quantityDialog(w,data,examples,refresh)
         end
         local moved=net.move(o.sample and demo or data,o,first,n)
         mask:Hide()
-        if not moved then say("Order changed. Select the card again.") end
+        if not moved then say(T("Order changed. Select the card again.")) end
         refresh(moved)
     end
-    button(caution,44,167,132,"Take Anyway",function()
+    button(caution,44,167,132,T("Take Anyway"),function()
         if pending then commit(pending.order,true,pending.n,true) end
     end)
-    button(caution,190,167,132,"Cancel",function() mask:Hide() end)
+    button(caution,190,167,132,T("Cancel"),function() mask:Hide() end)
     caution:Hide()
     local function accept()
         if not order or pending then return end
@@ -2717,12 +3200,12 @@ local function quantityDialog(w,data,examples,refresh)
             return commit(order,forward,n)
         end
         mask:Hide()
-        say("Order changed. Select the card again.")
+        say(T("Order changed. Select the card again."))
         refresh()
     end
     local function cancel() mask:Hide() end
-    button(f,44,211,132,"Accept",accept)
-    button(f,190,211,132,"Cancel",cancel)
+    button(f,44,211,132,T("Accept"),accept)
+    button(f,190,211,132,T("Cancel"),cancel)
     input:SetScript("OnEnterPressed",accept)
     input:SetScript("OnEscapePressed",cancel)
     mask:SetScript("OnHide",function()
@@ -2734,8 +3217,8 @@ local function quantityDialog(w,data,examples,refresh)
     end)
     mask:Hide()
     local function request(o,first,selected)
-        if first and net.pending(o) then say("Claim pending. Wait for Provisional before marking Ready.") return end
-        if not net.valid(o) or not net.can(o,first) then say("Order changed or action not allowed.") return end
+        if first and net.pending(o) then say(T("Claim pending. Wait for Provisional before marking Ready.")) return end
+        if not net.valid(o) or not net.can(o,first) then say(T("Order changed or action not allowed.")) return end
         if selected or o.qty==1 or o.partial==false or (o.stage==1 and not first) then
             commit(o,first,selected or o.qty)
             return
@@ -2744,9 +3227,9 @@ local function quantityDialog(w,data,examples,refresh)
         supply:reset(o,false,first and stage==1)
         mask.root=o.root
         heading:SetText(first and B.action(o) or B.secondary[stage])
-        item:SetText(o.item)
+        item:SetText(loc.display(o))
         icon:SetTexture(orderIcon(o))
-        details:SetText(o.customer.."   |   Available: "..limit)
+        details:SetText(o.customer.."   |   "..T("Available:").." "..limit)
         mask:Show()
         slider:SetMinMaxValues(1,limit)
         sync(limit)
@@ -2921,7 +3404,7 @@ function book.supplyPanel(mask,f,changed)
     local controls,viewing
     local function matName(row)
         local e=catalog["i"..row.item]
-        return e and e.title or (plan.sample and B.demoMats[row.item]) or "Item #"..row.item
+        return e and loc.display(e) or (plan.sample and B.demoMats[row.item]) or "Item #"..row.item
     end
     local function share(row)
         if plan.mode=="Customer" then return row.total end
@@ -2939,10 +3422,10 @@ function book.supplyPanel(mask,f,changed)
     local function paint()
         local complete=plan and plan.low>0 and not plan.partial and #plan.rows>0
         if editable then
-            controls.mode:SetText("Materials: "..(plan and plan.mode or "Negotiable"))
+            controls.mode:SetText(T("Materials:").." "..T(plan and plan.mode or "Negotiable"))
             controls.mode:SetEnabled(not not complete)
-            controls.reason:SetText(complete and "" or plan and "Incomplete recipe data" or
-                panel.hasItem and "No recipe in guild catalog" or "Select an item")
+            controls.reason:SetText(complete and "" or plan and T("Incomplete recipe data") or
+                panel.hasItem and T("No recipe in guild catalog") or T("Select an item"))
             if complete and plan.mode=="Mixed" then
                 local row=plan.rows[offset+1]
                 controls.label:SetText(matName(row))
@@ -2957,8 +3440,8 @@ function book.supplyPanel(mask,f,changed)
         end
         if not plan then return end
         local crafts=qty and plan.low>0 and math.ceil(qty/plan.low)
-        title:SetText("Materials  •  "..plan.mode)
-        summary:SetText(not qty and "Enter a valid quantity" or not crafts and "Unknown recipe yield" or
+        title:SetText(T("Materials").."  •  "..T(plan.mode))
+        summary:SetText(not qty and T("Enter a valid quantity") or not crafts and T("Unknown recipe yield") or
             (key and key:sub(1,1)=="s" and (qty.." enchant"..(qty==1 and "" or "s").."  •  1 cast each")) or
             (crafts.." craft"..(crafts==1 and "" or "s").."  •  "..plan.low..
             (plan.high>plan.low and ("–"..plan.high.." each (minimum used)") or " per craft")))
@@ -2971,29 +3454,29 @@ function book.supplyPanel(mask,f,changed)
                 local n=share(row)
                 local total=crafts and crafts*row.total
                 slot.label:SetText((total and ("×"..total.."  ") or "")..matName(row))
-                local detail="Need "..(total or "?")
+                local detail=T("Need").." "..(total or "?")
                 if total then
                     local customer=n and crafts*n or 0
                     local crafter=total-customer
-                    if n then detail="Customer "..customer.."   Crafter "..crafter end
+                    if n then detail=T("Customer").." "..customer.."   "..T("Crafter").." "..crafter end
                     local required=panel.customer and customer or crafter
                     if panel.selfCraft or not n then required=total end
                     local bag=query((C_Item and C_Item.GetItemCount) or GetItemCount,row.item,false)
                     local missing=bag and math.max(0,required-bag)
-                    slot.value:SetText("Bag "..(bag or "?"))
+                    slot.value:SetText(T("Bag").." "..(bag or "?"))
                     if required>0 and missing then
-                        detail=detail..(missing>0 and ("   |cffff8877Short "..missing.."|r") or "   |cff77ee88In bags|r")
+                        detail=detail..(missing>0 and ("   |cffff8877"..T("Short").." "..missing.."|r") or "   |cff77ee88"..T("In bags").."|r")
                     end
                 else slot.value:SetText("") end
                 slot.detail:SetText(detail)
                 slot:Show()
             else slot:Hide() end
         end
-        footer:SetText(not complete and "Incomplete data • estimates only" or
-            (plan.mode=="Negotiable" or panel.selfCraft) and "Bag check for the full batch" or
-            panel.customer and "Bag check for the customer share" or "Bag check for the crafter share")
-        hint:SetText(#plan.rows>#slots and ("Scroll for more   "..(offset+1).."–"..math.min(offset+#slots,#plan.rows).."/"..#plan.rows)
-            or "Per selected quantity")
+        footer:SetText(not complete and T("Incomplete data • estimates only") or
+            (plan.mode=="Negotiable" or panel.selfCraft) and T("Bag check for the full batch") or
+            panel.customer and T("Bag check for the customer share") or T("Bag check for the crafter share"))
+        hint:SetText(#plan.rows>#slots and (T("Scroll for more").."   "..(offset+1).."–"..math.min(offset+#slots,#plan.rows).."/"..#plan.rows)
+            or T("Per selected quantity"))
     end
     if changed then
         controls=CreateFrame("Frame",nil,f)
@@ -3171,17 +3654,17 @@ local function orderDialog(w,data,refresh,examples,request)
     local fixed=textAt(f,"GameFontHighlightSmall",24,134,172,"CENTER")
     local hint=textAt(name,"GameFontHighlightSmall",3,6,350)
     hint:SetTextColor(.65,.59,.47)
-    hint:SetText("Item name or enchant • drag an item here")
+    hint:SetText(T("Item name or enchant • drag an item here"))
     local rebuild,lookup,menu=itemSearch(f,name,qty,note,data,examples,warning)
     local current,editing,confirming
     local page,history=1,nil
     local function showComment(stamp)
         local entry=history and history[page]
         if not entry then
-            caption:SetText("Comment")
+            caption:SetText(T("Comment"))
             return
         end
-        caption:SetText("Comments "..page.."/"..#history.."   •   "..current.customer..
+        caption:SetText(T("Comments").." "..page.."/"..#history.."   •   "..current.customer..
             "   •   "..duration(stamp-entry.at).."   •   ×"..entry.qty)
     end
     local function turn(delta)
@@ -3205,7 +3688,7 @@ local function orderDialog(w,data,refresh,examples,request)
         if source~=slider then slider:SetValue(editing and batchPosition(n) or n) end
         if not editing and current then
             supply:update({itemID=current.itemID,spellID=current.spellID},n)
-            priceValue:SetText((current.reward or 0)>0 and money(rewardShare(current,n)) or "Not specified")
+            priceValue:SetText((current.reward or 0)>0 and money(rewardShare(current,n)) or T("Not specified"))
         end
         busy=false
     end
@@ -3221,15 +3704,15 @@ local function orderDialog(w,data,refresh,examples,request)
     local partial=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
     partial:SetPoint("TOPLEFT",21,-266)
     partial:SetSize(25,25)
-    textAt(partial,"GameFontNormal",28,6,186):SetText("Allow partial fulfillment")
+    textAt(partial,"GameFontNormal",28,6,186):SetText(T("Allow partial fulfillment"))
     local merge=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
     merge:SetPoint("TOPLEFT",249,-266)
     merge:SetSize(25,25)
-    textAt(merge,"GameFontNormal",28,6,190):SetText("Merge with existing order")
+    textAt(merge,"GameFontNormal",28,6,190):SetText(T("Merge with existing order"))
     local priority=CreateFrame("CheckButton","CraftsmensTerraceGuildOrder",f,"UICheckButtonTemplate")
     priority:SetPoint("TOPLEFT",345,-65)
     priority:SetSize(25,25)
-    textAt(priority,"GameFontNormal",27,6,98):SetText("Guild Order")
+    textAt(priority,"GameFontNormal",27,6,98):SetText(T("Guild Order"))
     priority:Hide()
     local function draftFor(match,amount)
         local marked=priority:GetChecked() and true or nil
@@ -3242,22 +3725,22 @@ local function orderDialog(w,data,refresh,examples,request)
         if not editing then return end
         -- Keep the full gold amount visible when the edit box scrolls.
         local gold=coins[1]:GetText() or ""
-        priceLabel:SetText(#gold>=4 and ("Total reward  ("..gold.."g)") or "Total reward")
+        priceLabel:SetText(#gold>=4 and (T("Total reward").."  ("..gold.."g)") or T("Total reward"))
         local item=(name:GetText() or ""):match("^%s*(.-)%s*$")
         if name:GetText()=="" then hint:Show() else hint:Hide() end
         local match=lookup(item)
-        quantity:SetText(match and match.spellID and "Applications" or "Quantity")
+        quantity:SetText(match and match.spellID and T("Applications") or T("Quantity"))
         supply:update(match,tonumber(qty:GetText()))
         seenRecipes,seenCatalog=book.change,revision
         icon:SetTexture(match and match.icon or "Interface\\Icons\\INV_Misc_Note_01")
         demoChoice=match and match.sample
         if not current then
-            info:SetText(basketIndex and "Basket draft  •  Not published" or demoChoice and "Demo only  •  Resets on reload" or
-                ((net.data and "Shared with guild  •  " or "Local  •  ")..UnitName("player")))
+            info:SetText(basketIndex and T("Basket draft  •  Not published") or demoChoice and "Demo only  •  Resets on reload" or
+                ((net.data and T("Shared with guild").."  •  " or T("Local").."  •  ")..UnitName("player")))
             if demoChoice then merge:Hide() priority:Hide() else merge:Show() end
         end
         if demoChoice then
-            warning:SetText(current and "Use New Order to try a demo enchant." or "Demo only. Nothing will be sent to the guild.")
+            warning:SetText(current and T("Use New Order to try a demo enchant.") or "Demo only. Nothing will be sent to the guild.")
             return
         end
         if current then warning:SetText("") return end
@@ -3266,7 +3749,7 @@ local function orderDialog(w,data,refresh,examples,request)
         if merge:GetChecked() and match and readReward() and qty:GetText():match("^%d+$") and n and n>0 then
             target=mergeTarget(data.orders,draftFor(match,n))
         end
-        warning:SetText(target and ("Open #"..displayID(target.id).."    "..target.qty.." + "..n.." = "..(target.qty+n)) or "")
+        warning:SetText(target and (T("Open").." #"..displayID(target.id).."    "..target.qty.." + "..n.." = "..(target.qty+n)) or "")
     end
     for _,input in ipairs({name,qty,coins[1],coins[2],coins[3]}) do input:HookScript("OnTextChanged",previewMerge) end
     merge:SetScript("OnClick",previewMerge)
@@ -3283,7 +3766,7 @@ local function orderDialog(w,data,refresh,examples,request)
         if current then
             local o=current
             info:SetText(o.customer..(o.crafter and " > "..o.crafter or "")..
-                "   |   Total "..duration((o.finished or stamp)-o.posted))
+                "   |   "..T("Total").." "..duration((o.finished or stamp)-o.posted))
         end
         for i,label in ipairs(timing) do
             if current and not editing and i<=current.stage then
@@ -3334,10 +3817,10 @@ local function orderDialog(w,data,refresh,examples,request)
         if creating and not basketIndex then addToBasket:Show() else addToBasket:Hide() end
         if not editing and not o.sample then duplicate:Show() else duplicate:Hide() end
         updateTiming(now())
-        heading:SetText(basketIndex and "Basket Item" or creating and "New Order" or (editing and "Edit Order" or
-            ((net.priority(o) and "Guild " or (o.sample and "Sample " or "")).."#"..displayID(o.id).."   "..B.columns[o.stage])))
-        if creating then info:SetText((net.data and "Shared with guild  •  " or "Local  •  ")..UnitName("player")) end
-        priceLabel:SetText(editing and "Total reward" or "Reward")
+        heading:SetText(basketIndex and T("Basket Item") or creating and T("New Order") or (editing and T("Edit Order") or
+            ((net.priority(o) and T("Guild").." " or (o.sample and "Sample " or "")).."#"..displayID(o.id).."   "..B.columns[o.stage])))
+        if creating then info:SetText((net.data and T("Shared with guild").."  •  " or T("Local").."  •  ")..UnitName("player")) end
+        priceLabel:SetText(editing and T("Total reward") or T("Reward"))
         if editing then priceValue:Hide() else priceValue:Show() end
         local reward=o and o.reward or 0
         for i,input in ipairs(coins) do
@@ -3347,7 +3830,7 @@ local function orderDialog(w,data,refresh,examples,request)
             if editing then input:Show() else input:Hide() end
         end
         name:SetText(o and o.item or "")
-        displayNote(basketIndex and o and o.note or selected and selected.text or (editing and "" or "No comment"),editing)
+        displayNote(basketIndex and o and o.note or selected and selected.text or (editing and "" or T("No comment")),editing)
         name:SetCursorPosition(0)
         limit=editing and 9999 or o.qty
         busy=true
@@ -3355,17 +3838,17 @@ local function orderDialog(w,data,refresh,examples,request)
         busy=false
         setAmount(o and o.qty or 1)
         local adjustable=editing or (limit>1 and o.partial~=false)
-        quantity:SetText(editing and "Quantity" or (adjustable and ("Qty / "..limit) or "Quantity"))
+        quantity:SetText(editing and T("Quantity") or (adjustable and (T("Qty /").." "..limit) or T("Quantity")))
         for _,control in ipairs({slider,minus,plus,qty}) do
             if adjustable then control:Show() else control:Hide() end
         end
         if adjustable then fixed:Hide()
         else
-            fixed:SetText(limit..(limit>1 and "  •  Full order only" or ""))
+            fixed:SetText(limit..(limit>1 and "  •  "..T("Full order only") or ""))
             fixed:Show()
         end
         if editing then
-            caption:SetText(selected and ("Comment "..page.."/"..#history) or "Comment")
+            caption:SetText(selected and (T("Comment").." "..page.."/"..#history) or T("Comment"))
             name:Show()
             title:Hide()
             partial:Show()
@@ -3373,7 +3856,7 @@ local function orderDialog(w,data,refresh,examples,request)
             rebuild(o or {})
             supply:reset(o,creating)
             previewMerge()
-            primary:SetText(basketIndex and (o and "Save Item" or "Add Item") or creating and "Create Order" or "Save")
+            primary:SetText(basketIndex and (o and T("Save Item") or T("Add Item")) or creating and T("Create Order") or T("Save"))
             primary:SetEnabled(true)
             secondary:Hide()
             edit:Hide()
@@ -3384,7 +3867,7 @@ local function orderDialog(w,data,refresh,examples,request)
             hint:Hide()
             name:Hide()
             icon:SetTexture(orderIcon(o))
-            title:SetText(o.item)
+            title:SetText(loc.display(o))
             title:Show()
             partial:Hide()
             primary:SetText(B.action(o))
@@ -3392,10 +3875,10 @@ local function orderDialog(w,data,refresh,examples,request)
             secondary:SetText(B.secondary[o.stage])
             if (o.sample and o.stage==1) or not net.can(o,false) then secondary:Hide() else secondary:Show() end
             if o.spellID then
-                quantity:SetText(adjustable and ("Casts / "..limit) or "Applications")
-                warning:SetText(o.stage==3 and "Confirm only after the enchant is applied." or
-                    "Meet in person. Use the non-traded slot for the gear.")
-            elseif o.stage==3 then warning:SetText("Confirming receipt archives the selected quantity.") end
+                quantity:SetText(adjustable and (T("Casts /").." "..limit) or T("Applications"))
+                warning:SetText(o.stage==3 and T("Confirm only after the enchant is applied.") or
+                    T("Meet in person. Use the non-traded slot for the gear."))
+            elseif o.stage==3 then warning:SetText(T("Confirming receipt archives the selected quantity.")) end
             if not o.sample and o.stage==1 and net.can(o,false) and (not o.guild or officerAccess()) then edit:Show() else edit:Hide() end
         end
         arrangeActions()
@@ -3404,28 +3887,28 @@ local function orderDialog(w,data,refresh,examples,request)
         local o=current
         if editing then
             if o and (not net.valid(o) or not net.can(o,false)) then
-                warning:SetText("Order changed or action not allowed.")
+                warning:SetText(T("Order changed or action not allowed."))
                 return
             end
             local item = name:GetText():match("^%s*(.-)%s*$")
             local amount = tonumber(qty:GetText())
             if not readReward() then
-                warning:SetText("Enter up to 999999 gold and 0–99 silver or copper.")
+                warning:SetText(T("Enter up to 999999 gold and 0–99 silver or copper."))
                 return
             end
             if item=="" or item:find("[|%c]") or not plainComment(note:GetText():gsub("\r\n?","\n")) then
-                warning:SetText("Enter a name and use plain text only.")
+                warning:SetText(T("Enter a name and use plain text only."))
                 return
             end
             if not qty:GetText():match("^%d+$") or not amount or amount<1 or amount>9999 then
-                warning:SetText("Enter a whole quantity from 1 to 9999.")
+                warning:SetText(T("Enter a whole quantity from 1 to 9999."))
                 return
             end
             local match,reason=lookup(item)
             if not match and not reason then match,reason=clientEntry(item) end
             if not match then
                 menu:Hide()
-                warning:SetText(reason or "Unknown name. Choose a suggestion or drag a bag item.")
+                warning:SetText(reason or T("Unknown name. Choose a suggestion or drag a bag item."))
                 name:SetFocus()
                 name:HighlightText()
                 return
@@ -3433,34 +3916,34 @@ local function orderDialog(w,data,refresh,examples,request)
             supply:update(match,amount)
             local draft=draftFor(match,amount)
             if match.sample then
-                if toBasket or basketIndex then warning:SetText("Demo recipes cannot be added to the basket.") return end
-                if o then warning:SetText("Use New Order to try a demo enchant.") return end
+                if toBasket or basketIndex then warning:SetText(T("Demo recipes cannot be added to the basket.")) return end
+                if o then warning:SetText(T("Use New Order to try a demo enchant.")) return end
                 demoSerial=demoSerial+1
                 local id="Demo"..demoSerial
                 draft.id,draft.root,draft.stage,draft.posted,draft.sample=id,id,1,now(),true
                 draft.item=draft.item:gsub(" %[Demo%]$","")
                 draft.guild,draft.guildName=nil,nil
                 table.insert(examples,1,draft)
-                if data.mine then say("Turn off My Orders to see sample cards.") end
+                if data.mine then say(T("Turn off My Orders to see sample cards.")) end
                 mask:Hide()
                 refresh(draft)
                 return
             end
             if draft.supply and not book.unpackSupply(draft.supply) then
-                warning:SetText("Recipe too large. Choose Negotiable.")
+                warning:SetText(T("Recipe too large. Choose Negotiable."))
                 return
             end
             if o and o.supply and (o.itemID~=draft.itemID or o.spellID~=draft.spellID or o.supply~=draft.supply) then
-                warning:SetText("Use Duplicate to change agreed materials or item.")
+                warning:SetText(T("Use Duplicate to change agreed materials or item."))
                 return
             end
             item=draft.item
             if (draft.guild or (o and o.guild)) and not officerAccess() then
-                warning:SetText("Guild orders require officer access.")
+                warning:SetText(T("Guild orders require officer access."))
                 return
             end
             if o and o.guildName and (not GetGuildInfo or GetGuildInfo("player")~=o.guildName) then
-                warning:SetText("This order belongs to another guild.")
+                warning:SetText(T("This order belongs to another guild."))
                 return
             end
             remember(match.id or match.spellID,item,match.icon,match.spellID)
@@ -3471,19 +3954,19 @@ local function orderDialog(w,data,refresh,examples,request)
                 rows[i]=draft
                 mask:Hide()
                 if w.basket then w.basket:update(i) end
-                if not basketIndex then say("Added to basket: "..item.." ×"..amount.." ("..#rows..")") end
+                if not basketIndex then say(T("Added to basket:").." "..item.." ×"..amount.." ("..#rows..")") end
                 return
             end
             if not o then
                 local target,merged=book.place(data,draft,merge:GetChecked())
                 mask:Hide()
                 refresh(target)
-                if merged then say("Added "..amount.." to #"..displayID(target.id)..". Open: "..target.qty) end
+                if merged then say(T("Added").." "..amount.." to #"..displayID(target.id)..". "..T("Open:").." "..target.qty) end
                 return
             elseif itemKey(o)~=itemKey(draft) or (not o.guild)~=(not draft.guild) then
                 for _,part in ipairs(data.orders) do
                     if part~=o and part.root==o.root then
-                        warning:SetText("Split order: use Duplicate to change the item or guild flag.")
+                        warning:SetText(T("Split order: use Duplicate to change the item or guild flag."))
                         return
                     end
                 end
@@ -3509,13 +3992,13 @@ local function orderDialog(w,data,refresh,examples,request)
         else
             if not first and o.stage==1 and not confirming then
                 confirming=true
-                warning:SetText("Click again to cancel all "..o.qty.." open units.")
+                warning:SetText(T("Click again to cancel all").." "..o.qty.." "..T("open units."))
                 return
             end
             local amount=tonumber(qty:GetText())
             if not first and o.stage==1 then amount=o.qty
             elseif not qty:GetText():match("^%d+$") or not amount or amount<1 or amount>limit then
-                warning:SetText("Enter a whole quantity from 1 to "..limit..".")
+                warning:SetText(T("Enter a whole quantity from 1 to").." "..limit..".")
                 return
             end
             mask:Hide()
@@ -3526,11 +4009,11 @@ local function orderDialog(w,data,refresh,examples,request)
         refresh(o)
     end
     primary=button(f,19,333,140,"",function() apply(true) end)
-    addToBasket=button(f,163,333,140,"Add to Basket",function() apply(true,true) end)
+    addToBasket=button(f,163,333,140,T("Add to Basket"),function() apply(true,true) end)
     secondary=button(f,162,333,135,"",function() apply(false) end)
-    edit=button(f,300,333,68,"Edit",function() open(current,"edit") end)
-    duplicate=button(f,360,66,100,"Duplicate",function() open(current,"copy") end)
-    close=button(f,371,333,100,"Close",function() mask:Hide() end)
+    edit=button(f,300,333,68,T("Edit"),function() open(current,"edit") end)
+    duplicate=button(f,360,66,100,T("Duplicate"),function() open(current,"copy") end)
+    close=button(f,371,333,100,T("Close"),function() mask:Hide() end)
     qty:SetScript("OnTabPressed",function() if editing then coins[1]:SetFocus() else qty:ClearFocus() end end)
     note:SetScript("OnTabPressed",function() name:SetFocus() end)
     for i,input in ipairs(coins) do
@@ -3598,7 +4081,7 @@ local function groupRows(col,changed)
         local key=(o.sample and "demo:" or "local:")..scope..itemKey(o)
         local g=byKey[key]
         if not g then
-            g={key=key,item=o.item,icon=orderIcon(o),qty=0,members={},customers={},count=0,sample=o.sample,guild=o.guild}
+            g={key=key,item=o.item,itemID=o.itemID,spellID=o.spellID,icon=orderIcon(o),qty=0,members={},customers={},count=0,sample=o.sample,guild=o.guild}
             byKey[key]=g
             table.insert(ordered,g)
         end
@@ -3705,11 +4188,11 @@ function book.window(w,open,mode,highlightTab)
     search:SetSize(350,24)
     search:SetAutoFocus(false)
     search:SetMaxLetters(80)
-    textAt(page,"GameFontNormal",12,12,70):SetText("Search")
+    textAt(page,"GameFontNormal",12,12,70):SetText(T("Search"))
     local available=CreateFrame("CheckButton",nil,page,"UICheckButtonTemplate")
     available:SetPoint("TOPLEFT",462,-6)
     available:SetSize(26,26)
-    textAt(page,"GameFontNormalSmall",490,13,153):SetText("Known craftsmen only")
+    textAt(page,"GameFontNormalSmall",490,13,153):SetText(T("Known craftsmen only"))
     local scan=textAt(page,"GameFontHighlightSmall",8,420,795)
     local build,order,details,recipeID
     local function list(x,width,rows)
@@ -3769,7 +4252,7 @@ function book.window(w,open,mode,highlightTab)
                     GameTooltip:Show()
                 elseif e.updated then
                     GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
-                    GameTooltip:SetText("Last change: "..duration(now()-e.updated).." ago")
+                    GameTooltip:SetText(T("Last change:").." "..duration(now()-e.updated).." "..T("ago"))
                     GameTooltip:Show()
                 end
             end)
@@ -3800,7 +4283,7 @@ function book.window(w,open,mode,highlightTab)
         return out
     end
     local function itemRow(e)
-        return {id=e.id,icon=e.icon or "Interface\\Icons\\INV_Misc_QuestionMark",label=e.title}
+        return {id=e.id,icon=e.icon or "Interface\\Icons\\INV_Misc_QuestionMark",label=loc.display(e)}
     end
     local function selectFilter(key)
         filter,chosen=key,nil
@@ -3821,8 +4304,8 @@ function book.window(w,open,mode,highlightTab)
             content[1]=itemRow(e)
             if r then
                 local yield=r.low>0 and (r.low..(r.high>r.low and ("-"..r.high) or "")) or "?"
-                content[#content+1]={label="|cffffd100"..row.trade.."|r",right=e.spellID and ("Spell #"..e.spellID) or "×"..yield}
-                content[#content+1]={label=e.spellID and "|cffffd100Reagents per cast|r" or "|cffffd100Reagents per craft|r",right="Bag / req."}
+                content[#content+1]={label="|cffffd100"..T(row.trade).."|r",right=e.spellID and ("Spell #"..e.spellID) or "×"..yield}
+                content[#content+1]={label=e.spellID and "|cffffd100"..T("Reagents per cast").."|r" or "|cffffd100"..T("Reagents per craft").."|r",right=T("Bag / req.")}
                 local mats={}
                 for id,n in pairs(r.materials) do
                     local mat=catalog["i"..id]
@@ -3835,9 +4318,9 @@ function book.window(w,open,mode,highlightTab)
                     mats[id]=line
                 end
                 for _,line in ipairs(sorted(mats)) do content[#content+1]=line end
-                if r.partial or not next(mats) then content[#content+1]={label="|cffc0a985Incomplete reagent data|r"} end
-            else content[#content+1]={label=professionLabel(e) or "No recipe recorded"} end
-            content[#content+1]={label="|cffffd100Craftsmen ("..#row.people..")|r"}
+                if r.partial or not next(mats) then content[#content+1]={label="|cffc0a985"..T("Incomplete reagent data").."|r"} end
+            else content[#content+1]={label=professionLabel(e) or T("No recipe recorded")} end
+            content[#content+1]={label="|cffffd100"..T("Craftsmen").." ("..#row.people..")|r"}
             if #row.people==0 then content[#content+1]={label="No known craftsmen"} end
             for _,t in ipairs(row.people) do
                 local active=book.active(t.guid)
@@ -3846,16 +4329,16 @@ function book.window(w,open,mode,highlightTab)
                     click=function() mode="Craftsmen" highlightTab(mode) selectFilter(t.guid) end}
             end
         else
-            content[1]={label="Open a profession to scan recipes."}
-            content[2]={label="Clear filters to see more items."}
+            content[1]={label=T("Open a profession to scan recipes.")}
+            content[2]={label=T("Clear filters to see more items.")}
         end
-        right("Details",content,reset)
+        right(T("Details"),content,reset)
         details:SetEnabled(order~=nil)
     end
     local lastChange,lastRevision
     build=function(reset,newSelection)
         lastChange,lastRevision=book.change,revision
-        local q=(search:GetText() or ""):lower():match("^%s*(.-)%s*$")
+        local q=searchLower(search:GetText() or ""):match("^%s*(.-)%s*$")
         local filters,recipes,covered,skills={},{},{},{}
         local function addFilter(key,label)
             if not label or filters[key] then return end
@@ -3864,10 +4347,10 @@ function book.window(w,open,mode,highlightTab)
         for _,t in pairs(book.directory()) do
             local byName=mode=="Craftsmen"
             local key=byName and t.guid or t.label
-            addFilter(key,byName and t.name or t.label)
+            addFilter(key,byName and t.name or T(t.label))
             if byName and key==filter then
                 local rank=t.rank>0 and (" "..t.rank.."/"..t.cap) or ""
-                skills[#skills+1]=t.label..rank
+                skills[#skills+1]=T(t.label)..rank
             end
             for id,r in pairs(t.recipes) do
                 local entry=(r.output>0 and "i"..r.output or "s"..id)
@@ -3916,12 +4399,12 @@ function book.window(w,open,mode,highlightTab)
             end
         end
         local options=sorted(filters)
-        table.insert(options,1,{label=mode=="Craftsmen" and "All craftsmen" or "All professions",
+        table.insert(options,1,{label=mode=="Craftsmen" and T("All craftsmen") or T("All professions"),
             selected=filter=="*",click=function() selectFilter("*") end})
-        left(mode,options,false)
+        left(T(mode),options,false)
         local items,selected={},nil
         for _,row in ipairs(sorted(recipes)) do
-            local matches=row.label:lower():find(q,1,true)
+            local matches=searchLower(row.label):find(q,1,true) or searchLower(row.item.title):find(q,1,true)
             if not matches and mode=="Craftsmen" then
                 for _,person in ipairs(row.people) do
                     if person.name:lower():find(q,1,true) or person.label:lower():find(q,1,true) then matches=true break end
@@ -3939,7 +4422,7 @@ function book.window(w,open,mode,highlightTab)
         end
         selected=selected or items[1]
         if selected then chosen=selected.key selected.selected=true end
-        middle("Items ("..#items..")",items,reset)
+        middle(T("Items").." ("..#items..")",items,reset)
         showDetails(selected,reset or newSelection)
         table.sort(skills)
         scan:SetText(#skills>0 and table.concat(skills,"   •   ") or
@@ -3948,7 +4431,7 @@ function book.window(w,open,mode,highlightTab)
     search:SetScript("OnTextChanged",function(_,user) if user then chosen=nil build(true) end end)
     search:SetScript("OnEscapePressed",function(self) self:ClearFocus() page:Hide() end)
     available:SetScript("OnClick",function() build(true) end)
-    button(page,695,6,112,"Clear",function() search:SetText("") available:SetChecked(false) selectFilter("*") end)
+    button(page,695,6,112,T("Clear"),function() search:SetText("") available:SetChecked(false) selectFilter("*") end)
     function page:switchTo(label)
         search:ClearFocus()
         if mode~=label then
@@ -3957,7 +4440,7 @@ function book.window(w,open,mode,highlightTab)
         end
         if self:IsShown() then build(true) else self:Show() end
     end
-    details=button(page,654,451,154,"New Order",function()
+    details=button(page,654,451,154,T("New Order"),function()
         if not order then return end
         page:Hide()
         open({item=order.title,qty=1,icon=order.icon,itemID=order.id,spellID=order.spellID,recipeID=recipeID},"copy")
@@ -4004,10 +4487,10 @@ function book.workload(data,negotiable)
     for i,o in ipairs(work.items) do
         local label
         if o.stage==3 then
-            label="|cffc599ffReady|r"
+            label="|cffc599ff"..T("Ready").."|r"
             work.ready=work.ready+1
         elseif net.pending(o) then
-            label="Pending"
+            label=T("Pending")
             work.waiting=work.waiting+1
         else
             local plan=book.unpackSupply(o.supply)
@@ -4017,12 +4500,12 @@ function book.workload(data,negotiable)
                 plan=plans[key]
             end
             if not plan or plan.partial or plan.low<1 or #plan.rows==0 then
-                label="|cffffa275No full recipe|r"
+                label="|cffffa275"..T("No full recipe").."|r"
                 work.unknown=work.unknown+1
             else
                 local casts=math.ceil(o.qty/plan.low)
-                label=plan.mode
-                if net.owns(o) then label="Self" end
+                label=T(plan.mode)
+                if net.owns(o) then label=T("Self") end
                 if plan.mode~="Negotiable" or negotiable or net.owns(o) then
                     for _,r in ipairs(plan.rows) do
                         local n=casts*(r.total-(net.owns(o) and 0 or r.mine))
@@ -4067,16 +4550,16 @@ function book.workshop(w,data,open,refresh)
         f:SetText(s)
         return f
     end
-    label(12,12,790,"Workshop  •  "..UnitName("player"),"GameFontNormalLarge","CENTER")
+    label(12,12,790,T("Workshop").."  •  "..UnitName("player"),"GameFontNormalLarge","CENTER")
     strip(page,8,43,281,33,.15,.105,.065)
     strip(page,297,43,510,33,.15,.105,.065)
     strip(page,292,43,1,337,.54,.37,.15)
     local jobs=label(16,52,263,"","GameFontNormal")
-    label(331,52,175,"Materials","GameFontNormal")
-    local headers={"Need","Bags","Ordered","Missing"}
+    label(331,52,175,T("Materials"),"GameFontNormal")
+    local headers={T("Need"),T("Bags"),T("Ordered"),T("Missing")}
     for i,name in ipairs(headers) do label(510+(i-1)*73,53,68,name,nil,"RIGHT") end
-    local emptyJobs=label(12,108,270,"No work taken","GameFontHighlight","CENTER")
-    local emptyMats=label(310,108,480,"No materials required","GameFontHighlight","CENTER")
+    local emptyJobs=label(12,108,270,T("No work taken"),"GameFontHighlight","CENTER")
+    local emptyMats=label(310,108,480,T("No materials required"),"GameFontHighlight","CENTER")
     local summary=label(12,390,790,"","GameFontHighlightSmall")
     local status=label(12,454,582,"","GameFontHighlightSmall")
     strip(page,9,439,797,1,.54,.37,.15)
@@ -4084,8 +4567,8 @@ function book.workshop(w,data,open,refresh)
     include:SetPoint("TOPLEFT",9,-408)
     include:SetSize(26,26)
     include:SetChecked(true)
-    label(39,415,270,"Include negotiable materials","GameFontHighlight")
-    label(330,415,475,"Ordered includes your active personal requests.","GameFontHighlightSmall")
+    label(39,415,270,T("Include negotiable materials"),"GameFontHighlight")
+    label(330,415,475,T("Ordered includes your active personal requests."),"GameFontHighlightSmall")
     local paint,submit,confirm,signature,seen,lastRevision,waiting
     local excluded={}
     local function list(x,width)
@@ -4126,7 +4609,7 @@ function book.workshop(w,data,open,refresh)
     end
     local function hover(b)
         GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
-        GameTooltip:SetText(b.row.name or b.row.item)
+        GameTooltip:SetText(loc.display(b.row))
         if b.row.reason then GameTooltip:AddLine(b.row.reason,1,.68,.35,true) end
         GameTooltip:Show()
     end
@@ -4149,7 +4632,7 @@ function book.workshop(w,data,open,refresh)
         b.state=textAt(b,"GameFontHighlightSmall",164,21,112,"RIGHT")
         function b:paint(i)
             self.icon:SetTexture(orderIcon(self.row))
-            self.title:SetText(self.row.item)
+            self.title:SetText(loc.display(self.row))
             self.qty:SetText("×"..self.row.qty)
             self.owner:SetText(self.row.customer)
             self.state:SetText(page.work.labels[i])
@@ -4172,7 +4655,7 @@ function book.workshop(w,data,open,refresh)
         function b:paint()
             local r=self.row
             self.icon:SetTexture(r.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-            self.title:SetText(r.name)
+            self.title:SetText(loc.display(r))
             self.check:SetEnabled(not not r.canOrder)
             self.check:SetChecked(r.canOrder and not excluded[r.id] or false)
             self.values[1]:SetText(r.need)
@@ -4208,25 +4691,25 @@ function book.workshop(w,data,open,refresh)
         local rows,key=selection(work)
         if key~=signature then confirm=nil end
         signature=key
-        jobs:SetText("In Progress ("..(#work.items-work.ready)..")    Ready ("..work.ready..")")
+        jobs:SetText(T("In Progress").." ("..(#work.items-work.ready)..")    "..T("Ready").." ("..work.ready..")")
         left:render(work.items)
         right:render(work.materials)
         if #work.items==0 then emptyJobs:Show() else emptyJobs:Hide() end
-        if #work.materials==0 then emptyMats:SetText(work.unknown>0 and "Scan the missing recipes to calculate materials." or "No materials required") emptyMats:Show()
+        if #work.materials==0 then emptyMats:SetText(work.unknown>0 and T("Scan the missing recipes to calculate materials.") or T("No materials required")) emptyMats:Show()
         else emptyMats:Hide() end
-        summary:SetText("Your share only   •   Excluded: "..work.ready.." ready, "..work.waiting.." pending, "..work.unknown.." incomplete recipes")
-        status:SetText(message or (confirm and "Confirm personal orders with partial fulfillment and no reward." or
+        summary:SetText(T("Your share only   •   Excluded: %d ready, %d pending, %d incomplete recipes"):format(work.ready,work.waiting,work.unknown))
+        status:SetText(message or (confirm and T("Confirm personal orders with partial fulfillment and no reward.") or
             work.blocked>0 and (work.blocked.." unavailable. Hover over a material for details.") or
-            "Select missing materials. Compatible Open orders will merge."))
+            T("Select missing materials. Compatible Open orders will merge.")))
         submit:SetEnabled(#rows>0)
-        submit:SetText((confirm and "Confirm" or "Order Missing").." ("..#rows..")")
+        submit:SetText((confirm and T("Confirm") or T("Order Missing")).." ("..#rows..")")
     end
-    submit=button(page,609,447,195,"Order Missing",function()
+    submit=button(page,609,447,195,T("Order Missing"),function()
         local rows,key=selection(book.workload(data,include:GetChecked()))
         if key~=signature or #rows==0 then paint("Requirements changed. Review the new quantities.") return end
         if not confirm then confirm=true paint() return end
         confirm=nil
-        if not net.canPostBatch(data,#rows) then paint("Sync busy or guild changed. Try again shortly.") return end
+        if not net.canPostBatch(data,#rows) then paint(T("Sync busy or guild changed. Try again shortly.")) return end
         for _,r in ipairs(rows) do
             book.place(data,{item=r.name,itemID=r.id,icon=r.icon,qty=r.missing,customer=UnitName("player"),
                 reward=0,partial=true,note=""},true)
@@ -4277,12 +4760,12 @@ function book.basketWindow(w,data,open,refresh)
     strip(page,236,9,570,32,.15,.105,.065)
     strip(page,230,9,1,414,.54,.37,.15)
     strip(page,8,430,798,1,.54,.37,.15)
-    label(18,18,195,"Templates")
-    local title=label(246,18,210,"Basket")
+    label(18,18,195,T("Templates"))
+    local title=label(246,18,210,T("Basket"))
     local reward=label(450,18,346,"",nil,"RIGHT")
     local status=label(12,451,575,"","GameFontHighlightSmall")
-    local empty=label(246,155,550,"Use Add Item or Add to Basket in New Order.","GameFontHighlight","CENTER")
-    local noTemplates=label(13,89,205,"No saved templates","GameFontHighlightSmall","CENTER")
+    local empty=label(246,155,550,T("Use Add Item or Add to Basket in New Order."),"GameFontHighlight","CENTER")
+    local noTemplates=label(13,89,205,T("No saved templates"),"GameFontHighlightSmall","CENTER")
     local name=CreateFrame("EditBox",nil,page,"InputBoxTemplate")
     page.templateName=name
     name:SetPoint("TOPLEFT",22,-309)
@@ -4291,13 +4774,13 @@ function book.basketWindow(w,data,open,refresh)
     name:SetAutoFocus(false)
     name:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
     name:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
-    label(15,289,205,"Template name","GameFontNormalSmall")
+    label(15,289,205,T("Template name"),"GameFontNormalSmall")
     local offset,start,selected,pending=0,0
     local lines,templates={},{}
     local publish,save,loadTemplate,remove,clear
     local function notice(s)
-        status:SetText(s or (data==net.data and "Drafts are private. Publish All shares these orders with your guild." or
-            "Local mode. Publish All creates local orders only."))
+        status:SetText(s or (data==net.data and T("Drafts are private. Publish All shares these orders with your guild.") or
+            T("Local mode. Publish All creates local orders only.")))
     end
     local function confirm(action,message)
         if pending==action then pending=nil return true end
@@ -4342,37 +4825,37 @@ function book.basketWindow(w,data,open,refresh)
         line.title=textAt(line,"GameFontNormal",52,10,227)
         line.info=textAt(line,"GameFontHighlightSmall",52,31,362)
         line.reward=textAt(line,"GameFontHighlightSmall",277,11,139,"RIGHT")
-        line.edit=button(line,425,15,61,"Edit",function()
+        line.edit=button(line,425,15,61,T("Edit"),function()
             name:ClearFocus()
             pending=nil
             open(store.rows[line.index],"basket",line.index)
         end)
-        line.remove=button(line,488,15,78,"Remove",function()
+        line.remove=button(line,488,15,78,T("Remove"),function()
             table.remove(store.rows,line.index)
             page:update()
         end)
         line:EnableMouseWheel(true)
         line:SetScript("OnMouseWheel",function(_,d) offset=offset-d page:update() end)
     end
-    save=button(page,12,342,209,"Save Template",function()
+    save=button(page,12,342,209,T("Save Template"),function()
         local key=(name:GetText() or ""):match("^%s*(.-)%s*$")
-        if key=="" or key:find("[|%c]") then notice("Enter a plain template name.") return end
+        if key=="" or key:find("[|%c]") then notice(T("Enter a plain template name.")) return end
         if #store.rows==0 then return end
-        if store.templates[key] and not confirm("save"..key,"Click Save Template again to replace the saved list.") then return end
+        if store.templates[key] and not confirm("save"..key,T("Click Save Template again to replace the saved list.")) then return end
         store.templates[key]=copyDrafts(store.rows)
         selected=key
         name:ClearFocus()
         page:update(nil,true)
-        notice("Saved template: "..key)
+        notice(T("Saved template:").." "..key)
     end)
-    loadTemplate=button(page,12,378,101,"Load",function()
+    loadTemplate=button(page,12,378,101,T("Load"),function()
         if not selected then return end
-        if #store.rows>0 and not confirm("load","Click Load again to replace the current basket.") then return end
+        if #store.rows>0 and not confirm("load",T("Click Load again to replace the current basket.")) then return end
         store.rows=copyDrafts(store.templates[selected])
         page:update(1)
     end)
-    remove=button(page,119,378,102,"Delete",function()
-        if not selected or not confirm("delete","Click Delete again to remove the selected template.") then return end
+    remove=button(page,119,378,102,T("Delete"),function()
+        if not selected or not confirm("delete",T("Click Delete again to remove the selected template.")) then return end
         store.templates[selected]=nil
         selected=nil
         name:SetText("")
@@ -4383,8 +4866,8 @@ function book.basketWindow(w,data,open,refresh)
         pending=nil
         open(nil,"basket",0)
     end)
-    clear=button(page,635,391,163,"Clear Basket",function()
-        if not confirm("clear","Click Clear Basket again to remove all draft items.") then return end
+    clear=button(page,635,391,163,T("Clear Basket"),function()
+        if not confirm("clear",T("Click Clear Basket again to remove all draft items.")) then return end
         store.rows={}
         page:update()
     end)
@@ -4392,12 +4875,12 @@ function book.basketWindow(w,data,open,refresh)
     local function batchSize(n)
         return data==net.data and math.min(n,75) or n
     end
-    publish=button(page,603,443,196,"Publish All",function()
+    publish=button(page,603,443,196,T("Publish All"),function()
         local rows=store.rows
         if #rows==0 then return end
         local count=batchSize(#rows)
         if not net.canPostBatch(data,count) then
-            notice("Sync busy or guild changed. Try again shortly.")
+            notice(T("Sync busy or guild changed. Try again shortly."))
             return
         end
         -- Validate the whole list before committing the first row.
@@ -4426,7 +4909,7 @@ function book.basketWindow(w,data,open,refresh)
         end
         refresh()
         page:update(1)
-        notice("Published "..count.." basket entries. Remaining drafts: "..#rows..".")
+        notice(T("Published").." "..count.." basket entries. Remaining drafts: "..#rows..".")
     end)
     function page:update(index,focusTemplate)
         pending=nil
@@ -4452,8 +4935,8 @@ function book.basketWindow(w,data,open,refresh)
         remove:SetEnabled(selected~=nil)
         local n,total=#store.rows,0
         for _,r in ipairs(store.rows) do total=total+r.reward end
-        title:SetText("Basket ("..n..")")
-        reward:SetText("Total reward   "..money(total))
+        title:SetText(T("Basket").." ("..n..")")
+        reward:SetText(T("Total reward").."   "..money(total))
         if index then offset=math.floor((index-1)/6)*6 end
         offset=math.max(0,math.min(offset,n-6))
         itemRange(offset,n,6)
@@ -4463,17 +4946,17 @@ function book.basketWindow(w,data,open,refresh)
             local r=store.rows[line.index]
             if r then
                 line.icon:SetTexture(orderIcon(r))
-                line.title:SetText("×"..r.qty.."  "..r.item)
-                line.info:SetText((r.guild and "|cffffd100Guild|r" or "Personal")..
-                    (r.partial and "  •  Partial" or "  •  Full only")..(r.merge and "  •  Merge" or "  •  Separate")..
-                    (r.supply and ("  •  "..r.supply:match("^Materials (%a+)")) or "")..(r.note~="" and "  •  Note" or ""))
+                line.title:SetText("×"..r.qty.."  "..loc.display(r))
+                line.info:SetText((r.guild and "|cffffd100"..T("Guild").."|r" or T("Personal"))..
+                    (r.partial and "  •  "..T("Partial") or "  •  Full only")..(r.merge and "  •  Merge" or "  •  Separate")..
+                    (r.supply and ("  •  "..T(r.supply:match("^Materials (%a+)"))) or "")..(r.note~="" and "  •  "..T("Note") or ""))
                 line.reward:SetText(r.reward>0 and money(r.reward) or "—")
                 line:Show()
             else line:Hide() end
         end
         clear:SetEnabled(n>0)
         save:SetEnabled(n>0)
-        publish:SetText(n>batchSize(n) and ("Publish first "..batchSize(n)) or "Publish All")
+        publish:SetText(n>batchSize(n) and (T("Publish first").." "..batchSize(n)) or T("Publish All"))
         publish:SetEnabled(n>0)
     end
     page:Hide()
@@ -4499,24 +4982,24 @@ function book.historyWindow(w,data,open)
         return date and date("%Y-%m-%d  %H:%M",t) or tostring(t)
     end
     local function outcome(r)
-        if r.done==0 then return "|cffff9566Canceled|r" end
-        if r.cancel>0 then return "|cffffcc55Partial|r" end
-        return "|cff55e78cCompleted|r"
+        if r.done==0 then return "|cffff9566"..T("Canceled").."|r" end
+        if r.cancel>0 then return "|cffffcc55"..T("Partial").."|r" end
+        return "|cff55e78c"..T("Completed").."|r"
     end
-    label(14,15,90,"History","GameFontNormalLarge")
+    label(14,15,90,T("History"),"GameFontNormalLarge")
     local search=CreateFrame("EditBox",nil,page,"InputBoxTemplate")
     page.search=search
     search:SetPoint("TOPLEFT",177,-10)
     search:SetSize(209,24)
     search:SetAutoFocus(false)
     search:SetMaxLetters(80)
-    label(110,16,62,"Search")
+    label(110,16,62,T("Search"))
     strip(page,8,46,440,30,.15,.105,.065)
     strip(page,455,46,1,426,.54,.37,.15)
     strip(page,463,46,344,30,.15,.105,.065)
     local count=label(18,54,328,"")
-    label(338,54,100,"Status",nil,"RIGHT")
-    local title=label(475,54,320,"Order details")
+    label(338,54,100,T("Status"),nil,"RIGHT")
+    local title=label(475,54,320,T("Order details"))
     local detail=label(475,88,320,"","GameFontHighlight")
     detail:SetWordWrap(true)
     local note=label(475,311,320,"","GameFontHighlightSmall")
@@ -4526,15 +5009,15 @@ function book.historyWindow(w,data,open)
     local hint=label(475,286,310,"")
     local rowButtons={}
     local all,list,selected,start,section={}, {},nil,1,1
-    local scopes={"All Orders","My Orders","My Work","Guild Orders"}
-    local states={"All Statuses","Completed","Canceled","Partial"}
+    local scopes={T("All Orders"),T("My Orders"),T("My Work"),T("Guild Orders")}
+    local states={T("All Statuses"),T("Completed"),T("Canceled"),T("Partial")}
     local days={30,7,90,0}
     local scope,state,period=1,1,1
     local prev,nextBtn,repeatBtn,up,down
     local function render()
         local n=#list
-        count:SetText(page.loading and "Reading history..." or n==0 and "No matching orders" or
-            string.format("Orders   %d–%d / %d",start,math.min(start+7,n),n))
+        count:SetText(page.loading and T("Reading history...") or n==0 and T("No matching orders") or
+            string.format(T("Orders").."   %d–%d / %d",start,math.min(start+7,n),n))
         prev:SetEnabled(start>1)
         nextBtn:SetEnabled(start+8<=n)
         for i,b in ipairs(rowButtons) do
@@ -4542,7 +5025,7 @@ function book.historyWindow(w,data,open)
             b.entry=r
             if r then
                 b.icon:SetTexture(orderIcon(r))
-                b.title:SetText(r.item.."  ×"..(r.done+r.cancel))
+                b.title:SetText(loc.display(r).."  ×"..(r.done+r.cancel))
                 b.sub:SetText(r.customer.."   •   "..when(r.finished))
                 b.status:SetText(outcome(r))
                 b.bg:SetColorTexture(.55,.36,.1,r==selected and .55 or i%2==1 and .12 or 0)
@@ -4553,18 +5036,18 @@ function book.historyWindow(w,data,open)
         repeatBtn:SetEnabled(r~=nil and r.done+r.cancel<=9999 and r.reward<=maxReward)
         up:Hide() down:Hide()
         if not r then
-            title:SetText("Order details") detail:SetText("") note:SetText("") hint:SetText("")
+            title:SetText(T("Order details")) detail:SetText("") note:SetText("") hint:SetText("")
             return
         end
-        title:SetText(r.item)
+        title:SetText(loc.display(r))
         detail:SetText(table.concat({
-            (r.guild and "Guild Order" or "Personal Order").."   •   "..outcome(r),
-            "Customer    "..r.customer,
-            "Posted    "..when(r.posted),
-            "Closed    "..when(r.finished),
-            "Duration    "..duration(math.max(0,r.finished-r.posted)),
-            "Completed    "..r.done.."     Canceled    "..r.cancel,
-            "Total reward    "..(r.reward>0 and money(r.reward) or "Not specified")
+            (r.guild and T("Guild Order") or T("Personal Order")).."   •   "..outcome(r),
+            T("Customer").."    "..r.customer,
+            T("Posted").."    "..when(r.posted),
+            T("Closed").."    "..when(r.finished),
+            T("Duration").."    "..duration(math.max(0,r.finished-r.posted)),
+            T("Completed").."    "..r.done.."     "..T("Canceled").."    "..r.cancel,
+            T("Total reward").."    "..(r.reward>0 and money(r.reward) or T("Not specified"))
         },"\n\n"))
         local people={}
         for name,q in pairs(r.workers) do people[#people+1]=name.."   ×"..q end
@@ -4573,10 +5056,10 @@ function book.historyWindow(w,data,open)
         local pages=workers+(r.notes and #r.notes or 0)
         section=math.max(1,math.min(section,pages))
         if section<=workers then
-            hint:SetText("Craftsmen"..(r.compact and "   •   Summary" or ""))
-            note:SetText(#people>0 and table.concat(people,"\n",(section-1)*5+1,math.min(section*5,#people)) or "No recorded crafter")
+            hint:SetText(T("Craftsmen")..(r.compact and "   •   "..T("Summary") or ""))
+            note:SetText(#people>0 and table.concat(people,"\n",(section-1)*5+1,math.min(section*5,#people)) or T("No recorded crafter"))
         else
-            hint:SetText("Comment "..(section-workers).." / "..#r.notes)
+            hint:SetText(T("Comment").." "..(section-workers).." / "..#r.notes)
             note:SetText(r.notes[section-workers].text)
         end
         if pages>1 then
@@ -4591,7 +5074,7 @@ function book.historyWindow(w,data,open)
         render()
     end
     local function filter()
-        local q=string.lower(search:GetText() or "")
+        local q=searchLower(search:GetText() or "")
         local cutoff=days[period]>0 and now()-days[period]*86400 or 0
         list={}
         for _,r in ipairs(all) do
@@ -4610,7 +5093,7 @@ function book.historyWindow(w,data,open)
     end)
     local byPeriod=button(page,688,10,116,"30 days",function(b)
         period=period%#days+1
-        b:SetText(days[period]==0 and "All time" or days[period].." days") filter()
+        b:SetText(days[period]==0 and T("All time") or days[period].." "..T("days")) filter()
     end)
     for i=1,8 do
         local b=CreateFrame("Button",nil,page)
@@ -4626,16 +5109,16 @@ function book.historyWindow(w,data,open)
         b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
         b:SetScript("OnClick",function(self) selected,section=self.entry,1 render() end)
     end
-    prev=button(page,16,442,126,"Previous",function() turn(-8) end)
-    nextBtn=button(page,314,442,126,"Next",function() turn(8) end)
-    button(page,155,442,146,"Reset Filters",function()
+    prev=button(page,16,442,126,T("Previous"),function() turn(-8) end)
+    nextBtn=button(page,314,442,126,T("Next"),function() turn(8) end)
+    button(page,155,442,146,T("Reset Filters"),function()
         scope,state,period=1,1,1
         byScope:SetText(scopes[1]) byState:SetText(states[1]) byPeriod:SetText("30 days")
         search:SetText("") search:ClearFocus() filter()
     end)
     up=button(page,716,280,36,"<",function() section=section-1 render() end)
     down=button(page,758,280,36,">",function() section=section+1 render() end)
-    repeatBtn=button(page,552,442,165,"Repeat Order",function()
+    repeatBtn=button(page,552,442,165,T("Repeat Order"),function()
         local r=selected
         if not r or r.done+r.cancel>9999 or r.reward>maxReward then return end
         page:Hide() w.highlightTab("Orders")
@@ -4659,9 +5142,9 @@ function book.historyWindow(w,data,open)
         for i=index,math.min(index+24,#roots) do
             local r=read(roots[i])
             if r then
-                local names={r.item,r.customer}
+                local names={r.item,loc.display(r),r.customer}
                 for name in pairs(r.workers) do names[#names+1]=name end
-                r.search=string.lower(table.concat(names," "))
+                r.search=searchLower(table.concat(names," "))
                 all[#all+1]=r
             end
         end
@@ -4717,19 +5200,19 @@ function alerts.settings(w)
             paint()
         end)
     end
-    textAt(page,"GameFontNormalLarge",10,12,795,"CENTER"):SetText("Notifications  •  "..UnitName("player"))
+    textAt(page,"GameFontNormalLarge",10,12,795,"CENTER"):SetText(T("Notifications").."  •  "..UnitName("player"))
     strip(page,407,46,1,374,.43,.29,.13)
-    heading(13,44,"New work")
-    for i,s in ipairs({{"off","Disabled"},{"matching","Matching Orders"},{"professions","My Professions"}}) do
+    heading(13,44,T("New work"))
+    for i,s in ipairs({{"off",T("Disabled")},{"matching",T("Matching Orders")},{"professions",T("My Professions")}}) do
         local key=s[1]
         modes[key]=check(20,84+32*(i-1),s[2],function() p.mode=key paint() end)
     end
     local hint=textAt(page,"GameFontHighlightSmall",23,183,365)
-    option(20,208,"extra","Include additional quantities")
-    option(20,240,"known","Known recipes only")
-    heading(13,278,"Scanned professions")
+    option(20,208,"extra",T("Include additional quantities"))
+    option(20,240,"known",T("Known recipes only"))
+    heading(13,278,T("Scanned professions"))
     local empty=textAt(page,"GameFontHighlightSmall",23,327,365)
-    empty:SetText("Open a profession to scan your recipes.")
+    empty:SetText(T("Open a profession to scan your recipes."))
     for i=1,6 do
         local c=check(20+188*((i-1)%2),318+31*math.floor((i-1)/2),"",function(self)
             if self:GetChecked() then p.excluded[self.trade]=nil else p.excluded[self.trade]=true end
@@ -4739,19 +5222,35 @@ function alerts.settings(w)
     end
     local prev=button(page,312,282,34,"<",function() offset=offset-6 paint() end)
     local nextPage=button(page,351,282,34,">",function() offset=offset+6 paint() end)
-    heading(419,44,"My orders")
-    option(426,84,"TAKE","A crafter takes my order")
-    option(426,116,"RELEASE","A crafter releases my order")
-    option(426,148,"READY","My order is ready")
-    heading(419,208,"Delivery")
-    option(426,252,"chat","Chat message")
-    option(426,286,"sound","Sound effect")
-    option(426,320,"glow","Highlight the minimap button")
-    textAt(page,"GameFontHighlightSmall",428,364,365):SetText("Open Orders to clear the highlight.")
+    heading(419,44,T("My orders"))
+    option(426,84,"TAKE",T("A crafter takes my order"))
+    option(426,116,"RELEASE",T("A crafter releases my order"))
+    option(426,148,"READY",T("My order is ready"))
+    heading(419,208,T("Delivery"))
+    option(426,252,"chat",T("Chat message"))
+    option(426,286,"sound",T("Sound effect"))
+    option(426,320,"glow",T("Highlight the minimap button"))
+    textAt(page,"GameFontHighlightSmall",428,364,365):SetText(T("Open Orders to clear the highlight."))
+    local choices={"auto","enUS","ukUA","ruRU"}
+    local labels={auto=T("Automatic"),enUS="English",ukUA="Українська",ruRU="Русский"}
+    local choice=1
+    for i,key in ipairs(choices) do if db.language==key then choice=i end end
+    textAt(page,"GameFontNormal",428,395,84):SetText(T("Language"))
+    local notice=textAt(page,"GameFontHighlightSmall",653,396,148,"RIGHT")
+    local function languageHint()
+        notice:SetText((db.language or "auto")== (loc.preference or "auto") and labels[loc.mode] or T("Apply with /reload"))
+    end
+    languageHint()
+    button(page,505,389,143,labels[choices[choice]],function(self)
+        choice=choice%#choices+1
+        db.language=choices[choice]
+        self:SetText(labels[db.language])
+        languageHint()
+    end)
     strip(page,13,426,789,1,.54,.37,.15)
     local status=textAt(page,"GameFontHighlightSmall",22,448,575)
-    button(page,636,440,155,"Test Notification",function()
-        alerts.send(p,"Test notification  •  Healing Potion ×5",true)
+    button(page,636,440,155,T("Test Notification"),function()
+        alerts.send(p,T("Test notification").."  •  "..loc.display({item="Healing Potion",itemID=929}).." ×5",true)
     end)
     paint=function()
         seen=book.change
@@ -4759,9 +5258,9 @@ function alerts.settings(w)
         for k,c in pairs(checks) do c:SetChecked(p[k]) end
         checks.extra:SetEnabled(p.mode~="off")
         checks.known:SetEnabled(p.mode=="professions")
-        hint:SetText(p.mode=="matching" and "Items and enchants you have in progress." or
-            p.mode=="professions" and "Products of the professions selected below." or
-            "Your own order updates are controlled separately.")
+        hint:SetText(p.mode=="matching" and T("Items and enchants you have in progress.") or
+            p.mode=="professions" and T("Products of the professions selected below.") or
+            T("Your own order updates are controlled separately."))
         local names={}
         for label in pairs(alerts.professions()) do names[#names+1]=label end
         table.sort(names)
@@ -4773,14 +5272,14 @@ function alerts.settings(w)
         for i,c in ipairs(skills) do
             c.trade=names[offset+i]
             if c.trade then
-                c.caption:SetText(c.trade)
+                c.caption:SetText(T(c.trade))
                 c:SetChecked(not p.excluded[c.trade])
                 c:SetEnabled(p.mode=="professions")
                 c:Show()
             else c:Hide() end
         end
-        status:SetText((p.chat or p.sound or p.glow) and "Changes are saved automatically for this character." or
-            "All delivery methods are disabled.")
+        status:SetText((p.chat or p.sound or p.glow) and T("Changes are saved automatically for this character.") or
+            T("All delivery methods are disabled."))
     end
     page:SetScript("OnShow",paint)
     page:SetScript("OnUpdate",function() if seen~=book.change then paint() end end)
@@ -4827,7 +5326,7 @@ local function sideTabs(w,navigate)
         hover:SetBlendMode("ADD")
         tab:SetScript("OnEnter",function(self)
             GameTooltip:SetOwner(self,"ANCHOR_LEFT")
-            GameTooltip:AddLine(label)
+            GameTooltip:AddLine(T(label))
             GameTooltip:Show()
         end)
         local function leave()
@@ -4917,38 +5416,38 @@ local function createBoard()
         if dragging then return end
         local o = card.order
         if not o then return end
-        GameTooltip:SetText(o.item.."  ×"..o.qty)
-        if net.priority(o) then GameTooltip:AddLine("Guild Order",.85,.55,1)
-        elseif o.guild then GameTooltip:AddLine("Guild priority not confirmed",1,.7,.3) end
+        GameTooltip:SetText(loc.display(o).."  ×"..o.qty)
+        if net.priority(o) then GameTooltip:AddLine(T("Guild Order"),.85,.55,1)
+        elseif o.guild then GameTooltip:AddLine(T("Guild priority not confirmed"),1,.7,.3) end
         if o.members then
-            GameTooltip:AddLine("Click to "..(o.expanded and "collapse" or "expand").." this group.")
-            if (o.reward or 0)>0 then GameTooltip:AddDoubleLine("Total reward",money(o.reward)) end
+            GameTooltip:AddLine(T(o.expanded and "Click to collapse this group." or "Click to expand this group."))
+            if (o.reward or 0)>0 then GameTooltip:AddDoubleLine(T("Total reward"),money(o.reward)) end
             for i=1,math.min(8,#o.members) do
                 local member=o.members[i]
                 GameTooltip:AddDoubleLine(member.customer.."  #"..displayID(member.id),tostring(member.qty))
             end
-            if #o.members>8 then GameTooltip:AddLine("+"..(#o.members-8).." more") end
+            if #o.members>8 then GameTooltip:AddLine("+"..(#o.members-8).." "..T("more")) end
             GameTooltip:Show()
             return
         end
         GameTooltip:AddLine("#"..displayID(o.id).."  ·  "..B.columns[o.stage],1,1,1)
-        if o.spellID then GameTooltip:AddDoubleLine("Direct enchant","Spell #"..o.spellID) end
-        if o.sample then GameTooltip:AddLine("Sample • resets on reload") end
+        if o.spellID then GameTooltip:AddDoubleLine(T("Direct enchant"),"Spell #"..o.spellID) end
+        if o.sample then GameTooltip:AddLine(T("Sample • resets on reload")) end
         local trust=net.trust(o)
         if trust=="Your order" then
-            GameTooltip:AddLine(trust,.55,.82,1)
+            GameTooltip:AddLine(T(trust),.55,.82,1)
         elseif trust then
-            GameTooltip:AddDoubleLine("Order history",trust)
+            GameTooltip:AddDoubleLine(T("Order history"),T(trust))
             if trust=="Version mismatch" then
                 GameTooltip:AddLine("Customer v"..net.mismatch(o).." cannot exchange B6 orders.",1,.6,.15,true)
             elseif trust=="Witnessed" then
-                GameTooltip:AddLine("Seen directly this session. The balance may have changed.",1,.85,.35,true)
+                GameTooltip:AddLine(T("Seen directly this session. The balance may have changed."),1,.85,.35,true)
             end
             GameTooltip:AddLine(net.lastCheck(o),1,.82,.4)
         end
-        if net.pending(o) then GameTooltip:AddLine("Pending: wait before crafting.",1,.6,.15) end
+        if net.pending(o) then GameTooltip:AddLine(T("Pending: wait before crafting."),1,.6,.15) end
         if net.data and not o.sample and o.stage>=2 then
-            GameTooltip:AddLine("Concurrent claims can change this quantity after sync.",1,.78,.2,true)
+            GameTooltip:AddLine(T("Concurrent claims can change this quantity after sync."),1,.78,.2,true)
         end
         local comments=commentsFor(data,o)
         if comments then
@@ -4960,26 +5459,26 @@ local function createBoard()
         end
         if o.root~=o.id then GameTooltip:AddLine(B.part.." #"..displayID(o.root)) end
         GameTooltip:AddDoubleLine(B.customer,o.customer)
-        if o.supply then GameTooltip:AddDoubleLine("Materials",o.supply:match("^Materials (%a+)")) end
-        if (o.reward or 0)>0 then GameTooltip:AddDoubleLine("Reward",money(o.reward)) end
+        if o.supply then GameTooltip:AddDoubleLine(T("Materials"),T(o.supply:match("^Materials (%a+)"))) end
+        if (o.reward or 0)>0 then GameTooltip:AddDoubleLine(T("Reward"),money(o.reward)) end
         if o.crafter then GameTooltip:AddDoubleLine(B.crafter,o.crafter) end
         if o.parts then
-            GameTooltip:AddLine("Parts • oldest first")
+            GameTooltip:AddLine(T("Parts • oldest first"))
             for i=1,math.min(#o.parts,8) do
                 local part=o.parts[i]
                 GameTooltip:AddDoubleLine("#"..displayID(part.id).."  ×"..part.qty,duration(phaseTime(part,part.stage,stamp)))
             end
-            if #o.parts>8 then GameTooltip:AddLine("+"..(#o.parts-8).." more") end
+            if #o.parts>8 then GameTooltip:AddLine("+"..(#o.parts-8).." "..T("more")) end
         end
         GameTooltip:AddDoubleLine(o.finished and B.duration or B.elapsed,duration((o.finished or stamp)-o.posted))
         for i=1,o.stage do
             GameTooltip:AddDoubleLine(B.columns[i],duration(phaseTime(o,i,stamp)))
         end
         local t=totals[o.root]
-        GameTooltip:AddDoubleLine("Total requested  #"..displayID(o.root),tostring(t.total))
-        for i,label in ipairs(B.columns) do GameTooltip:AddDoubleLine(label.." qty",tostring(t[i])) end
-        GameTooltip:AddDoubleLine("Received",tostring(t[5]))
-        if t[6]>0 then GameTooltip:AddDoubleLine("Cancelled",tostring(t[6])) end
+        GameTooltip:AddDoubleLine(T("Total requested").."  #"..displayID(o.root),tostring(t.total))
+        for i,label in ipairs(B.columns) do GameTooltip:AddDoubleLine(label.." "..T("qty"),tostring(t[i])) end
+        GameTooltip:AddDoubleLine(T("Received"),tostring(t[5]))
+        if t[6]>0 then GameTooltip:AddDoubleLine(T("Cancelled"),tostring(t[6])) end
         GameTooltip:Show()
     end
     local function enter(card)
@@ -5000,7 +5499,7 @@ local function createBoard()
     }
     local lastTick
     local function tick(stamp)
-        network:SetText((net.data and "Guild orders  |  " or B.preview)..networkStatus())
+        network:SetText((net.data and T("Guild orders").."  |  " or B.preview)..networkStatus())
         stamp=stamp or now()
         lastTick=stamp
         if mask and mask:IsShown() then updateTiming(stamp) end
@@ -5014,10 +5513,10 @@ local function createBoard()
                 local trust=o.stage==1 and net.trust(o)
                 if trust then
                     local color=trustColors[trust]
-                    local label=trust=="Version mismatch" and "Ver. mismatch" or trust
-                    c.tag:SetText("|cff"..color..label.."|r")
+                    local label=trust=="Version mismatch" and T("Ver. mismatch") or trust
+                    c.tag:SetText("|cff"..color..T(label).."|r")
                 else
-                    c.tag:SetText((net.data and not o.sample and o.stage==2) and (net.pending(o) and "Pending" or "Provisional") or (o.parts and (#o.parts.." parts") or B.columns[o.stage]))
+                    c.tag:SetText((net.data and not o.sample and o.stage==2) and (net.pending(o) and T("Pending") or T("Provisional")) or (o.parts and (#o.parts.." "..T("parts")) or B.columns[o.stage]))
                 end
             end
         end
@@ -5045,16 +5544,16 @@ local function createBoard()
             cardReward(c,o and o.reward,hasNote)
             if o and o.members then
                 c.icon:SetTexture(orderIcon(o))
-                c.name:SetText((o.expanded and "[-] " or "[+] ")..(o.sample and "[Demo] " or "")..o.item)
+                c.name:SetText((o.expanded and "[-] " or "[+] ")..(o.sample and "[Demo] " or "")..loc.display(o))
                 c.qty:SetText("")
-                c.people:SetText(#o.members.." orders  •  "..o.count..(o.count==1 and " customer" or " customers"))
-                c.tag:SetText(o.expanded and "Collapse" or "Expand")
+                c.people:SetText(#o.members.." "..T("orders").."  •  "..o.count..(o.count==1 and " "..T("customer") or " "..T("customers")))
+                c.tag:SetText(o.expanded and T("Collapse") or T("Expand"))
                 c.clock:SetText("")
-                c.phase:SetText("Total: "..o.qty)
+                c.phase:SetText(T("Total:").." "..o.qty)
                 c:Show()
             elseif o then
                 c.icon:SetTexture(orderIcon(o))
-                c.name:SetText((o.sample and "|cffaaaaaa[Demo]|r " or "")..o.item)
+                c.name:SetText((o.sample and "|cffaaaaaa[Demo]|r " or "")..loc.display(o))
                 c.qty:SetText(tostring(o.qty))
                 c.people:SetText(o.customer..(o.crafter and "  |cffffc444>|r  "..o.crafter or ""))
                 c:Show()
@@ -5085,7 +5584,7 @@ local function createBoard()
         leave()
         dragging=o
         card.moved=true
-        ghostText:SetText(o.item.." ×"..o.qty)
+        ghostText:SetText(loc.display(o).." ×"..o.qty)
         follow()
         ghost:Show()
         for _,col in ipairs(columns) do
@@ -5222,13 +5721,13 @@ local function createBoard()
     group:SetSize(26,26)
     group:SetPoint("TOPLEFT",289,-507)
     group:SetChecked(data.grouped or false)
-    textAt(w,"GameFontNormal",316,514,105):SetText("Group by Item")
+    textAt(w,"GameFontNormal",316,514,105):SetText(T("Group by Item"))
     group:SetScript("OnClick",function(self) data.grouped=self:GetChecked() refresh() end)
     local mine=CreateFrame("CheckButton",nil,w,"UICheckButtonTemplate")
     mine:SetSize(26,26)
     mine:SetPoint("TOPLEFT",166,-507)
     mine:SetChecked(data.mine or false)
-    textAt(w,"GameFontNormal",193,514,108):SetText("My Orders")
+    textAt(w,"GameFontNormal",193,514,108):SetText(T("My Orders"))
     mine:SetScript("OnClick",function(self) data.mine=self:GetChecked() refresh() end)
     local toggle
     refresh=function(changed)
@@ -5282,6 +5781,7 @@ local function createBoard()
     button(w,width-141,508,118,B.debug,function() w:Hide() show() end)
     w:SetScript("OnUpdate",function()
         local stamp=now()
+        if loc.repaint and GetTime()>=loc.repaint then loc.repaint=nil net.rankDirty=true end
         if net.rankDirty and not dragging then net.rankDirty=nil refresh() end
         if lastTick~=stamp then tick(stamp) end
     end)
@@ -5319,7 +5819,12 @@ local function restoreButton()
 end
 local function command(cmd)
     cmd = cmd:lower():match("^%s*(.-)%s*$")
-    if cmd == "catalog" then say(catalogReport())
+    if cmd=="ua" then
+        for _,id in ipairs({929,3827,3575}) do probeUA(id) end
+    elseif cmd:match("^ua %d+$") then
+        local id=tonumber(cmd:match("%d+"))
+        if id>=1 and id<=99999999 then probeUA(id) else say("Invalid item ID.") end
+    elseif cmd == "catalog" then say(catalogReport())
     elseif cmd == "ping" then probe("P")
     elseif cmd == "sync" then net.sync() probe("S")
     elseif cmd == "users" then
@@ -5392,9 +5897,9 @@ local function setupMinimap()
         GameTooltip:SetOwner(b,"ANCHOR_LEFT")
         GameTooltip:AddLine(L.title.."  "..version)
         if alerts.last then GameTooltip:AddLine(alerts.last,1,.82,.25,true) end
-        GameTooltip:AddLine("Left-click: Toggle order board",1,1,1)
-        GameTooltip:AddLine("Right-click: Diagnostics",1,1,1)
-        GameTooltip:AddLine("Drag to move around the minimap",.8,.8,.8)
+        GameTooltip:AddLine(T("Left-click: Toggle order board"),1,1,1)
+        GameTooltip:AddLine(T("Right-click: Diagnostics"),1,1,1)
+        GameTooltip:AddLine(T("Drag to move around the minimap"),.8,.8,.8)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave",leave)
@@ -5479,6 +5984,7 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
     elseif event=="GUILD_ROSTER_UPDATE" then
         net.invalidateRanks()
     elseif event=="PLAYER_LOGIN" or event=="PLAYER_GUILD_UPDATE" then
+        if event=="PLAYER_LOGIN" then loc.start() end
         guildChanged()
         net.activate()
         net.invalidateRanks()

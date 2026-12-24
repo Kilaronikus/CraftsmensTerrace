@@ -1,8 +1,22 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.8.0** shares new orders and comments automatically over GUILD.
+Version **0.9.0** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B6 before sharing new orders. Check for **Guild orders** in the board header.
+
+## Language
+
+Use the gear tab to cycle between Automatic, English, Українська and Русский.
+Run `/reload` to apply this account-wide choice. Automatic selects Russian on
+ruRU, Ukrainian when UALLF is loaded on other clients, and English otherwise.
+Some diagnostics and messages remain in English.
+
+Item names follow the game client. Ukrainian mode can also use UALLF names
+for known items. The index fills gradually outside combat while Shift is up
+and the item-link tooltip is free. Search accepts both the original name and
+the translated name. Hover a known enchant to learn its translated spell name
+when UALLF provides one. Updating UALLF invalidates cached translations.
+Changing the interface language does not install another game locale.
 
 ## B6 diagnostics
 

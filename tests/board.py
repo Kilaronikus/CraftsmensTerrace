@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.7.0','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.7.1','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.7.0','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.7.1','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.7.0'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.7.1'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -115,9 +115,9 @@ deliver(b,q.replace(':1:',':2:'),'Alice')
 assert len(b.out)==1
 deliver(b,q,'Alice')
 deliver(b,q,'Alice')
-assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
+assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':6'
 b.cmd('users')
-assert 'Alice-Forever  v0.7.0 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.7.1 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.7.0' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.7.1' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -888,10 +888,11 @@ assert(slots[8].order.qty==35 and slots[9].order.qty==15)
 """)
 print("FIFO by active stage, reload, release, identity and nested grouping passed")
 # Separate clients with independent clocks, frame trees and SavedVariables.
-def guild_client(player, saved=None, closed=False, realm='Forever', server='123'):
+def guild_client(player, saved=None, closed=False, realm='Forever', server='123', elapsed=0):
     vm=run("return 0","return true",True,False,saved)
     g=vm.globals()
     g.player,g.realm,g.server=player,realm,server
+    g.initialTime=elapsed
     before,after=ui.split("cmd('')",1)
     vm.execute(before+"""
     function UnitName() return player end
@@ -901,7 +902,7 @@ def guild_client(player, saved=None, closed=False, realm='Forever', server='123'
     function GetNormalizedRealmName() return realm end
     function GetRealmName() return realm end
     function IsInGuild() return guild~=nil end
-    clock=0; out={}
+    clock=initialTime; stamp=100000+math.floor(clock); out={}
     function GetTime() return clock end
     function step(dt) clock=clock+dt; stamp=math.floor(100000+clock); networkTick(nil,dt) end
     C_ChatInfo.SendAddonMessage=function(p,m,c)
@@ -1162,7 +1163,7 @@ for vm in (cart,observer):
     assert(#ledger().orders==1 and o.qty==10 and o.reward==20000)
     assert(#ledger().comments[o.root]==2)
     """)
-print("Basket edits, reward, removal, template isolation, reload and B5 merged publication passed")
+print("Basket edits, reward, removal, template isolation, reload and B6 merged publication passed")
 cart.execute("""
 buttons.Load:OnClick()
 buttons.Delete:OnClick(); buttons.Delete:OnClick(); assert(not myBasket().templates.Raid)
@@ -1275,7 +1276,7 @@ saved=snapshot(other.globals().CraftsmensTerraceDB)
 saved['guildBoards'][old_key]=saved['guildBoards'].pop(new_key)
 restored=guild_client("Other",saved,realm="NamedRealm",server="8888",closed=True)
 restored.execute('assert(#ledger().orders==2); guild=""; fire(nil,"PLAYER_GUILD_UPDATE"); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Waiting for guild name"))')
-restored.execute('guild="Terrace"; step(4); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B5 = Guild key") and #ledger().orders==2)')
+restored.execute('guild="Terrace"; step(4); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B6 = Guild key") and #ledger().orders==2)')
 print("Legacy board migration, delayed guild name and diagnostics passed")
 
 # A disconnected owner, two isolated crafters and a new peer with no history.
@@ -1375,7 +1376,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.7.0","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.7.1","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1848,8 +1849,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.7.0","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.7.0","0.9.1")+":5","Future")
+deliver(g,"R"+q[1:].replace("0.7.1","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.7.1","0.9.1")+":6","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1876,10 +1877,10 @@ print("Failed send keeps local claim pending until transmission and grace period
 a,b=guild_client("Foo"),guild_client("Bar")
 a.execute('cmd("ping")')
 pump([a,b])
-a.execute('timer(); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B5 Compatible: 1/1"))')
-print("B5 peer negotiation over GUILD passed")
+a.execute('timer(); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("B6 Compatible: 1/1"))')
+print("B6 peer negotiation over GUILD passed")
 
-# A legacy discovery reply is advisory. A real B5 sender takes precedence.
+# A legacy discovery reply is advisory. A real B6 sender takes precedence.
 owner=guild_client("Daelus")
 worker=guild_client("Sarinn")
 owner.execute("create(4)")
@@ -1887,7 +1888,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.7.0","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.7.1","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -1905,7 +1906,7 @@ g.step(.25)
 header=next(m for m in g.out.values() if ":H~" in m)
 guildtag=header.split(":")[1]
 def packet(n,body):
-    return "B5:"+guildtag+":Player-123-Sarinn:"+str(n)+":1:1:"+body
+    return "B6:"+guildtag+":Player-123-Sarinn:"+str(n)+":1:1:"+body
 deliver(g,packet(11,"G~Player-123-Supplier~1"),"Sarinn")
 g.step(.25)
 assert ":K~" in g.out[len(g.out)]
@@ -1917,7 +1918,7 @@ print("Live order bypasses a partially transmitted repair page passed")
 
 def receive_stats(vm):
     vm.execute('fire(nil,"PLAYER_LOGOUT")')
-    return vm.globals().CraftsmensTerraceDB.report.split("B5 pending = ")[1].splitlines()[0]
+    return vm.globals().CraftsmensTerraceDB.report.split("B6 pending = ")[1].splitlines()[0]
 
 writer=guild_client("Writer")
 writer.execute('create(10,string.rep("a",110)); settle()')
@@ -1942,7 +1943,7 @@ assert receive_stats(reader)=="0   Limited = 2   Invalid = 0   Expired = 0"
 receiver.step(1)
 deliver(receiver,header,"Supplier")
 assert "Limited = 2 " in receive_stats(reader)
-print("B5 duplicate fragments, expiry, reversed delivery, burst allowance and refill passed")
+print("B6 duplicate fragments, expiry, reversed delivery, burst allowance and refill passed")
 
 reader=guild_client("Reader")
 receiver=reader.globals()
@@ -1956,7 +1957,7 @@ deliver(receiver,header,"Supplier")
 assert receive_stats(reader).startswith("8   Limited = 1 ")
 receiver.step(91)
 assert receive_stats(reader)=="0   Limited = 1   Invalid = 0   Expired = 8"
-print("B5 per-sender pending limit and cleanup passed")
+print("B6 per-sender pending limit and cleanup passed")
 
 # Keep the events that close orders even when the rendered cache is gone.
 for finish in ("cancel","complete"):
@@ -1983,6 +1984,58 @@ for finish in ("cancel","complete"):
     assert snapshot(restored.globals().ledger().journal)==snapshot(old.globals().ledger().journal)
 print("Stale replica after cancellation or completion, cache removal, reload and repair passed")
 
+def journal(vm):
+    return snapshot(vm.globals().ledger().journal)
+
+day=86400
+for finish in ("complete","cancel"):
+    a,b=guild_client("Daelus"),guild_client("Sarinn")
+    a.execute('create(4,"private note")')
+    pump([a,b])
+    stale=snapshot(b.globals().CraftsmensTerraceDB)
+    stale_owner=snapshot(a.globals().CraftsmensTerraceDB)
+    if finish=="complete":
+        b.execute('act(1,"Take Order",4); settle(); act(7,"Mark as Ready",4)')
+        pump([a,b])
+        a.execute('act(13,"Confirm Receipt",4)')
+    else:
+        a.execute('act(1,"Cancel Order"); buttons["Cancel Order"]:OnClick()')
+    pump([a,b])
+    saved=snapshot(a.globals().CraftsmensTerraceDB)
+    end=max(int(e.split("~")[5]) for e in journal(a).values())-100000
+    assert journal(guild_client("Daelus",saved,elapsed=end+7*day-1))==journal(a)
+    at=end+7*day
+    compact=guild_client("Daelus",saved,elapsed=at)
+    assert len(journal(compact))==1
+    summary=next(iter(journal(compact).values()))
+    assert summary.startswith("Z~") and "private" not in summary and "Healing Potion" in summary
+    assert summary.endswith("~4~0~0~Sarinn~4" if finish=="complete" else "~0~4~0")
+    relay=guild_client("Sarinn",stale,elapsed=at)
+    pump([compact,relay],120)
+    assert journal(relay)==journal(compact)
+    relay.execute("assert(#ledger().orders==0 and not slots[1].visible)")
+    old=guild_client("Arthur",elapsed=at+30)
+    pump([relay,old],120)
+    assert journal(old)==journal(compact)
+    rollback=guild_client("Daelus",stale_owner,elapsed=at+60)
+    pump([old,rollback],120)
+    assert journal(rollback)==journal(compact)
+    rollback.execute("assert(#ledger().orders==0)")
+    reload=guild_client("Arthur",snapshot(old.globals().CraftsmensTerraceDB),elapsed=end+90*day-1)
+    assert journal(reload)==journal(compact)
+    reload.globals().step(3601)
+    marker=next(iter(journal(reload).values()))
+    assert marker=="~".join(summary.split("~")[:3])
+    late=guild_client("Sarinn",stale,elapsed=end+91*day)
+    pump([reload,late],120)
+    assert journal(late)==journal(reload)
+    print(f"B6 {finish}: {len(summary)} summary bytes, {len(marker)} marker bytes, stale copies and relay passed")
+
+active=guild_client("Daelus",stale_owner,elapsed=120*day)
+active.execute("assert(#ledger().orders==1 and slots[1].order.qty==4)")
+assert len(journal(active))==1
+print("B6 active orders never expire")
+
 def volume():
     rows=[]
     for i in range(1,3001):
@@ -1994,6 +2047,14 @@ def volume():
     test.execute('assert(#ledger().orders==500 and not ledger().invalid); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Archived = 2500"))')
     assert len(list(g.ledger().journal.keys()))==5500
     size=len(json.dumps(snapshot(g.ledger()),separators=(',',':')).encode())
+    archived_owner=legacy_journal("Daelus",rows)
+    archived_owner.globals().step(8*day)
+    archived_owner.execute('assert(#ledger().orders==500 and not ledger().invalid)')
+    packed=journal(archived_owner)
+    assert len(packed)==3000 and sum(v.startswith("Z~") for v in packed.values())==2500
+    packed_size=len(json.dumps(snapshot(archived_owner.globals().ledger()),separators=(',',':')).encode())
+    assert packed_size<size
+    print(f"B6 volume: {size} to {packed_size} JSON bytes with 500 active orders")
     # Sample seconds (50, 110] so a manifest scheduled at exactly 60s
     # isn't discarded together with the initial sync. Jitter is 0..10s.
     test.execute("for i=1,200 do step(.25) end; out={}; for i=1,240 do step(.25) end")
@@ -2089,7 +2150,7 @@ chooseOption("Alchemy",true)
 cmd("")
 """)
 origin.execute('create(8); settle()')
-packets=[m for m in origin.globals().out.values() if m.startswith("B5:")]
+packets=[m for m in origin.globals().out.values() if m.startswith("B6:")]
 for _ in range(2):
     for m in packets: deliver(alch.globals(),m,"Sender")
 alch.execute('assert(countNotice("Sender requested Healing Potion ×8")==1)')
@@ -2344,7 +2405,7 @@ for vm in (reader,smith,guild_client("Smith",snapshot(smith.globals().Craftsmens
         if o.stage==1 and o.supply then assert(o.qty==6 and o.supply==slots[7].order.supply) end
     end
     """)
-print("Reagent contributions, bag deficit, compatible merge, B5 sync, split and reload passed")
+print("Reagent contributions, bag deficit, compatible merge, B6 sync, split and reload passed")
 workshop=guild_client("Smith",snapshot(smith.globals().CraftsmensTerraceDB))
 workshop.execute(item_api+"""
 local tabs=board.sideTabs
@@ -2383,7 +2444,7 @@ for vm in (workshop,observer,guild_client("Smith",snapshot(workshop.globals().Cr
     end
     assert(n==1)
     """)
-print("Workshop mixed supply, stale confirmation, bag updates, stacking, B5 sync and reload passed")
+print("Workshop mixed supply, stale confirmation, bag updates, stacking, B6 sync and reload passed")
 
 workshop.execute("""
 local tabs=board.sideTabs

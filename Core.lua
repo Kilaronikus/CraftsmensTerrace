@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.7.0"
+local prefix, version = "CTerrace01", "0.7.1"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -69,8 +69,8 @@ local function networkStatus()
     if token then return "Checking..." end
     if net.data and replies>0 then
         local compatible=0
-        for sender in pairs(peers) do if protocols[sender]=="5" then compatible=compatible+1 end end
-        return "B5 Compatible: "..compatible.."/"..replies
+        for sender in pairs(peers) do if protocols[sender]=="6" then compatible=compatible+1 end end
+        return "B6 Compatible: "..compatible.."/"..replies
     end
     if replies>0 then return "Replies: "..replies end
     if incoming()>0 then return "Incoming only" end
@@ -119,7 +119,7 @@ local function report()
         "Guild probe = "..networkStatus().."   Self echoes = "..echoes.."   Protocol = 1",
         "Guild orders = "..role,
         "Board = "..(net.data and "Guild" or "Local").."   Sent = "..net.sent.."   Applied = "..net.received,
-        "B5 = "..(net.data and ("Guild key "..net.tag.."   Events = "..countKeys(net.data.journal).."   Conflicts = "..net.conflicts) or net.reason or "Waiting for login"),
+        "B6 = "..(net.data and ("Guild key "..net.tag.."   Events = "..countKeys(net.data.journal).."   Conflicts = "..net.conflicts) or net.reason or "Waiting for login"),
         net.stats and net.stats() or "Journal unavailable",
         catalogReport(),
         "SavedVariables = "..storage.."   Loads = "..db.loads,
@@ -234,7 +234,7 @@ local function onMessage(msg,sender)
     if kind=="Q" then
         if recent[sender] and t-recent[sender].time<10 then return end
         recent[sender]={time=t,version=remote}
-        send("R"..id..(remote and (wire..":5") or ""))
+        send("R"..id..(remote and (wire..":6") or ""))
     elseif id==token and t-started<10 and not peers[sender] then
         protocols[sender]=boardProtocol
         if net.discovery then net.discovery(sender,boardProtocol,remote) end
@@ -639,7 +639,7 @@ function book.directory()
     return db.directories[key]
 end
 -- A snapshot can survive logout even if its local spell data did not load.
--- Resolve missing names without modifying the snapshot or its B5 hash.
+-- Resolve missing names without modifying the snapshot or its B6 hash.
 function book.restoreEnchants()
     local directory=book.directory()
     local todo,seen={},{}
@@ -1258,7 +1258,7 @@ local function moveQuantity(store,order,forward,amount,actor)
     return moved
 end
 
--- B5 replicates an event journal. Replay only the affected order on changes.
+-- B6 replicates an event journal. Replay only the affected order on changes.
 do
     local data,scope,me,guid
     local queue,packets,cooldown
@@ -1273,7 +1273,7 @@ do
     end
     function net.stats()
         if not data then return "Journal unavailable" end
-        return string.format("Journal bodies = %.1f KiB   Archived = %d   Queue = %d\nB5 pending = %d   Limited = %d   Invalid = %d   Expired = %d",
+        return string.format("Journal bodies = %.1f KiB   Archived = %d   Queue = %d\nB6 pending = %d   Limited = %d   Invalid = %d   Expired = %d",
             bytes/1024,archived,#queue,countKeys(packets),limited,invalid,expired)
     end
     -- Legacy discovery replies have no GUID. Only use an unambiguous
@@ -1282,7 +1282,7 @@ do
         if not data then return end
         local name=sender:match("^([^%s%-]+)")
         if not name then return end
-        mismatch[name]=protocol~="5" and {version=version,expires=GetTime()+90} or nil
+        mismatch[name]=protocol~="6" and {version=version,expires=GetTime()+90} or nil
     end
     function net.mismatch(o)
         if not data or not o.customerGUID or authors[o.customer]~=o.customerGUID then return end
@@ -1306,7 +1306,7 @@ do
     local function enc(v)
         return (tostring(v or ""):gsub("[^A-Za-z0-9 %._%-]",function(c) return string.format("%%%02X",c:byte()) end))
     end
-    -- B5 sends ordinary spaces literally. Reserve escaped spaces in comments
+    -- B6 sends ordinary spaces literally. Reserve escaped spaces in comments
     -- for line breaks so older readers still display the complete text.
     local function encodeComment(text)
         return (enc(text):gsub("%%0A","%%20"))
@@ -1479,10 +1479,10 @@ do
         end
     end
 
-    -- Optional B5 attestations. Only matching, recent observations in this
+    -- Optional B6 attestations. Only matching, recent observations in this
     -- session count. Persist the date for display, never the trust level.
     local evidence,ttl={},90
-    -- Priority is a local presentation decision. Never rewrite B5 signatures
+    -- Priority is a local presentation decision. Never rewrite B6 signatures
     -- or replay results based on the receiving client's roster.
     local roster,proof=nil,{}
     function net.invalidateRanks()
@@ -1618,7 +1618,7 @@ do
             end
         end
         if #out>1 then
-            -- B5 readers display this reserved record as a plain comment.
+            -- B6 readers display this reserved record as a plain comment.
             -- New readers keep it separate from editable customer notes.
             if only and only.supply then
                 out[#out+1]="C~1~1~"..encodeComment(only.supply)
@@ -1842,6 +1842,100 @@ do
         end
         return total,moved
     end
+    -- B6 final records share the journal inventory and repair path. A string
+    -- in closed is the ID of a seal, a list still points at replayable events.
+    local week,retention=7*86400,90*86400
+    local due,nextSweep
+    local function finalRecord(root,stamp,rows)
+        local header="Z~"..root.."~"..stamp
+        if now()-stamp>=retention then return header end
+        local first,done,cancel,reward=nil,0,0,0
+        local workers={}
+        for _,o in ipairs(rows) do
+            if o.item then first=first or o end
+            reward=reward+(o.reward or 0)
+            if o.stage==6 then cancel=cancel+o.qty
+            else
+                done=done+o.qty
+                if o.crafter then
+                    local key=enc(o.crafter)
+                    workers[key]=(workers[key] or 0)+o.qty
+                end
+            end
+        end
+        if not first then return end
+        local parts={}
+        for name,n in pairs(workers) do parts[#parts+1]=name.."~"..n end
+        table.sort(parts)
+        local body=table.concat({header,first.posted,first.guild and 1 or 0,first.itemID or "",
+            first.spellID or "",enc(first.item),enc(first.customer),done,cancel,reward},"~")
+        if #parts>0 then body=body.."~"..table.concat(parts,"~") end
+        if #body<=maxBody then return body end
+    end
+    local function validateFinal(body)
+        local f=split(body)
+        assert(f[1]=="Z" and rootOK(f[2]) and #body<=maxBody)
+        local age=now()-number(f[3],1,9999999999)
+        if #f==3 then assert(age>=retention)
+        else
+            assert(age>=week and #f>=12 and #f%2==0)
+            number(f[4],1,9999999999)
+            number(f[5],0,1)
+            for i=6,7 do if f[i]~="" then number(f[i],1,99999999) end end
+            assert(dec(f[8],320)~="" and dec(f[9],64)~="")
+            local done=number(f[10],0,9999999999)
+            assert(done+number(f[11],0,9999999999)>0)
+            number(f[12],0,99999999999999)
+            for i=13,#f,2 do
+                assert(dec(f[i],64)~="")
+                done=done-number(f[i+1],1,done)
+            end
+        end
+        return f[2],tonumber(f[3])
+    end
+    local function seal(root,stamp,body)
+        local prior=closed[root]
+        -- Never discard a newer local customer revision on a restored account.
+        if data.versions[root] and data.versions[root].ownerGUID==guid then
+            for _,event in ipairs(history[root]) do
+                if event.rows and event.at>stamp then return end
+            end
+        end
+        if now()-stamp>=retention then body="Z~"..root.."~"..stamp end
+        if type(prior)=="string" then
+            local old=data.journal[prior]
+            if old==body then return end
+            -- Expiry is irreversible. Resolve divergent records deterministically.
+            local oldStamp=tonumber(old:match("^Z~[^~]+~(%d+)"))
+            local expired=not due[root]
+            if expired and now()-stamp<retention then return end
+            if expired==(now()-stamp>=retention) and
+                (oldStamp>stamp or (oldStamp==stamp and old<body)) then return end
+        end
+        local function drop(id)
+            bytes=bytes-#data.journal[id]
+            data.journal[id]=nil
+        end
+        if type(prior)=="string" then drop(prior)
+        elseif prior then for _,id in ipairs(prior) do drop(id) end
+        else
+            for _,e in ipairs(history[root] or {}) do drop(e.check) end
+            archived=archived+1
+        end
+        if data.versions[root] then
+            for i=#data.orders,1,-1 do
+                if data.orders[i].root==root then table.remove(data.orders,i) end
+            end
+        end
+        data.comments[root],data.verified[root],data.versions[root]=nil,nil,nil
+        history[root],evidence[root],proof[root]=nil,nil,nil
+        local id=checksum(body)
+        data.journal[id],closed[root]=body,id
+        due[root]=now()-stamp<retention and stamp+retention or nil
+        bytes=bytes+#body
+        keys,replica=nil,nil
+        return true
+    end
     local function replay(root,focus,restoring)
         local events=history[root]
         table.sort(events,earlier)
@@ -1895,7 +1989,7 @@ do
             if row.stage<=3 then active=true break end
         end
         local wasArchived=closed[root]
-        if wasArchived and active then archived=archived-1 closed[root]=nil end
+        if wasArchived and active then archived=archived-1 closed[root],due[root]=nil,nil end
         if not restoring then
             for j=#data.orders,1,-1 do
                 if data.orders[j].root==root then table.remove(data.orders,j) end
@@ -1913,6 +2007,16 @@ do
             local ids={}
             for i,event in ipairs(history[root]) do ids[i]=event.check end
             closed[root],history[root]=ids,nil
+            -- A relay can be missing a later EDIT. Only the customer's own
+            -- board may originate a seal, never a partially received page.
+            if base.author==guid and not conflicts[root] then
+                local stamp=events[#events].at
+                due[root]=stamp+week
+                if restoring and now()>=due[root] then
+                    local body=finalRecord(root,stamp,state.orders)
+                    if body then seal(root,stamp,body) end
+                end
+            end
             return changed
         end
         for i=#state.orders,1,-1 do
@@ -1938,6 +2042,7 @@ do
         return changed,applied
     end
     local function index(e)
+        if type(closed[e.root])=="string" then return false end
         e.check=checksum(e.body)
         if data.journal[e.check] then return false end
         data.journal[e.check]=e.body
@@ -2035,6 +2140,7 @@ do
     end
     local function restore()
         evidence={}
+        due,nextSweep={},GetTime()+3600
         roster,proof=nil,{}
         data.verified=data.verified or {}
         mismatch,authors,live,archived,bytes,replica,closed={},{},{},0,0,nil,{}
@@ -2058,10 +2164,12 @@ do
             end
         else
             local old=data.journal
-            local imported={}
+            local imported,finals={},{}
             for _,body in pairs(old) do
-                local ok,e=pcall(parse,body)
-                if ok then imported[#imported+1]=e
+                local final=type(body)=="string" and body:sub(1,2)=="Z~"
+                local ok,e,stamp=pcall(final and validateFinal or parse,body)
+                if ok and final then finals[#finals+1]={e,stamp,body}
+                elseif ok then imported[#imported+1]=e
                 else
                     data.invalid=data.invalid or {}
                     data.invalid[#data.invalid+1]=body
@@ -2069,6 +2177,8 @@ do
                 end
             end
             data.journal={}
+            data.orders,data.comments,data.versions={},{},{}
+            for _,f in ipairs(finals) do seal(f[1],f[2],f[3]) end
             for _,e in ipairs(imported) do index(e) end
         end
         data.orders,data.comments,data.versions={},{},{}
@@ -2142,19 +2252,25 @@ do
             tradePacket(peer,f)
         elseif kind=="V" and #f>=4 and #f%2==0 then
             observe(peer,f,channelName)
-        elseif kind=="E" or kind=="R" then
-            local e=parse("E"..body:sub(2))
+        elseif kind=="E" or kind=="R" or kind=="Z" then
+            local e,root,stamp
+            if kind=="Z" then root,stamp=validateFinal(body)
+            else e=parse("E"..body:sub(2)) end
             if kind=="E" then
                 assert(e.actor==sender and e.author==peer)
             else
-                local id=checksum(e.body)
+                local id=checksum(e and e.body or body)
                 if not repair or repair.peer~=peer or not repair.missing or
                     not repair.missing[id] or repair.expires<GetTime() then return end
                 repair.missing[id]=nil
                 repair.expires=GetTime()+30
             end
-            append(e,false,kind=="E" and channelName)
-            if kind=="R" and not next(repair.missing) then
+            if e then append(e,false,kind=="E" and channelName)
+            else
+                local visible=data.versions[root]
+                if seal(root,stamp,body) and visible and net.refresh then net.refresh(root) end
+            end
+            if kind~="E" and not next(repair.missing) then
                 local after=repair.after
                 repair=nil
                 if after then requestPage(peer,after) end
@@ -2207,7 +2323,9 @@ do
             local roots={}
             for i=3,#f do
                 local entry=data.journal[f[i]]
-                if entry then
+                if entry and entry:sub(1,2)=="Z~" then
+                    emit(entry,"Z"..f[i])
+                elseif entry then
                     emit("R"..entry:sub(2),"R"..f[i])
                     roots[entry:match("^E~[^~]+~%d+~([^~]+)")]=true
                 end
@@ -2283,7 +2401,7 @@ do
         if not data or type(sender)~="string" or scope~=identity() then return end
         local name=sender:match("^([^%s%-|%c]+)")
         if not name or #name>64 or #sender>160 or #msg>250 then invalid=invalid+1 return end
-        local group,peer,id,i,n,chunk=msg:match("^B5:(%d+):([%w%-]+):(%d+):(%d+):(%d+):(.+)$")
+        local group,peer,id,i,n,chunk=msg:match("^B6:(%d+):([%w%-]+):(%d+):(%d+):(%d+):(.+)$")
         if not group then invalid=invalid+1 return end
         if group~=net.tag or peer==guid then return end
         local t=GetTime()
@@ -2329,6 +2447,26 @@ do
             return
         end
         if scope~=identity() then net.activate() return end
+        if t>=nextSweep then
+            nextSweep=t+3600
+            for root,expires in pairs(due) do
+                if now()>=expires then
+                    local ids=closed[root]
+                    if type(ids)=="string" then
+                        local stamp=expires-retention
+                        seal(root,stamp,"Z~"..root.."~"..stamp)
+                    elseif ids then
+                        history[root]={}
+                        for i,id in ipairs(ids) do
+                            local e=parse(data.journal[id])
+                            e.check=id
+                            history[root][i]=e
+                        end
+                        replay(root,nil,true)
+                    end
+                end
+            end
+        end
         if t>=nextCheck then
             nextCheck=t+60+math.random(0,10)
             manifest()
@@ -2349,7 +2487,7 @@ do
         end
         local q=queue[1]
         if not q or t<nextSend then return end
-        local header=table.concat({"B5",net.tag,guid,q.id,q.pos,q.n,""},":")
+        local header=table.concat({"B6",net.tag,guid,q.id,q.pos,q.n,""},":")
         local chunk=q.body:sub(1+(q.pos-1)*fragmentSize,q.pos*fragmentSize)
         if send(header..chunk) then
             net.sent=net.sent+1
@@ -2565,7 +2703,7 @@ local function mergeTarget(orders,draft)
     return best
 end
 
--- New Order and Workshop use the same pricing, stacking and B5 path.
+-- New Order and Workshop use the same pricing, stacking and B6 path.
 function book.place(data,draft,merge)
     local target=merge and mergeTarget(data.orders,draft)
     local stamp=now()
@@ -4182,7 +4320,7 @@ function book.basketWindow(w,data,open,refresh)
         store.rows={}
         page:update()
     end)
-    -- B5 has 150 queue slots for order events and their verification packets.
+    -- B6 has 150 queue slots for order events and their verification packets.
     local function batchSize(n)
         return data==net.data and math.min(n,75) or n
     end
@@ -4531,7 +4669,7 @@ local function createBoard()
         elseif trust then
             GameTooltip:AddDoubleLine("Order history",trust)
             if trust=="Version mismatch" then
-                GameTooltip:AddLine("Customer v"..net.mismatch(o).." cannot exchange B5 orders.",1,.6,.15,true)
+                GameTooltip:AddLine("Customer v"..net.mismatch(o).." cannot exchange B6 orders.",1,.6,.15,true)
             elseif trust=="Witnessed" then
                 GameTooltip:AddLine("Seen directly this session. The balance may have changed.",1,.85,.35,true)
             end
@@ -5072,7 +5210,7 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         if event=="PLAYER_LOGIN" then setupMinimap() scanBags(false) reviewCatalog() end
     elseif event == "PLAYER_LOGOUT" then report()
     elseif event=="CHAT_MSG_ADDON" and first==prefix and channel=="GUILD" then
-        if type(msg)=="string" and msg:sub(1,3)=="B5:" then net.receive(msg,sender)
+        if type(msg)=="string" and msg:sub(1,3)=="B6:" then net.receive(msg,sender)
         else onMessage(msg,sender) end
     end
 end)

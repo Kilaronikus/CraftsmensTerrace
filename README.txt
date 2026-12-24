@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.7.0 | Forever 16001
+Craftsmen's Terrace 0.7.1 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -50,7 +50,7 @@ Click a reagent to look it up. New Order starts a public guild request.
 Craftsmen with no recorded recipe are absent. Unknown makers do not block
 ordering a valid item. Use Orders to return to the board.
 Scanned professions and recipe IDs are automatically shared with your guild.
-B5 order sync remains compatible. Both users need 0.4.0a or later to exchange recipes.
+Order and recipe exchange requires B6 on both clients.
 Quest, account-bound and bind-on-pickup items are excluded. Items that bind
 on equip or use remain eligible, as do enchantments. Older orders are kept.
 Type any part of a name. Scroll or use Up/Down, then Enter to select a match.
@@ -80,7 +80,7 @@ Drag them between adjacent columns just like local orders. Demo changes reset
 on /reload, and do not create saved orders.
 Guild mode shares all new orders and comments, including personal orders.
 Local history and samples stay private. The board updates while closed.
-Upgrade everyone to B5. Stored B4 events load locally. The customer imports active 0.3.0c orders.
+Upgrade everyone to B6. Stored B4/B5 events load locally. The customer imports active 0.3.0c orders.
 Any client with a copy can share it while the customer is offline.
 On Open cards, Your order identifies the customer locally. Verified means
 a fresh direct publication or matching customer report within 90 seconds.
@@ -93,7 +93,7 @@ Unverified, Conflict and Ver. mismatch require Take Anyway, including by drag.
 Version mismatch means a recent probe saw an incompatible customer client.
 This advisory expires after 90 seconds. Legacy replies have no GUID, so it
 uses the name only when it maps to one known author. Use /cterrace ping
-to check again. A recent B5 message from that GUID takes precedence.
+to check again. A recent B6 message from that GUID takes precedence.
 A conflicting customer report revokes the witness. A red Conflict can
 also indicate conflicting legacy actions. Check with the customer.
 No guild notes, messages of the day or guild information are modified.
@@ -114,12 +114,17 @@ One automatic guild check runs four seconds after login or joining a guild.
 Replies show versions from the last check. Incoming requests from the past
 minute appear separately. Self echoes do not count as other clients.
 Diagnostics shows event body size in KiB, fully archived orders and queued
-messages. This measures journal payloads only. Closed orders retain their
-full history but discard redundant cards. Live changes preempt repairs.
+messages. This measures journal payloads only. Closed orders discard redundant cards. Live changes preempt repairs.
 Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.7.1 - B6 archival. Upgrade together. Back up before updating.
+Active orders keep all events. The customer compacts fully closed orders
+after 7 days without events. After 90 days only a closure marker remains.
+Removal of comments and detailed events is permanent. Offline customers
+can delay compaction. Checks run on login and hourly.
+
 Changelog 0.7.0 - Receiving clients check Guild Order priority.
 The roster must confirm the sender, GUID and leader or officer chat rights.
 Relayed orders keep normal placement until the customer confirms them.

@@ -1,10 +1,10 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.7.0** shares new orders and comments automatically over GUILD.
-Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
+Version **0.7.1** shares new orders and comments automatically over GUILD.
+Upgrade all participants to B6 before sharing new orders. Check for **Guild orders** in the board header.
 
-## B5 diagnostics
+## B6 diagnostics
 
 **Pending** counts incomplete messages. Each sender can occupy eight of the
 64 slots. Single-fragment messages skip this queue. The receiver allows a
@@ -39,7 +39,7 @@ deleting a template and clearing the basket require a second click.
 permissions before posting. Compatible Open orders can merge. Templates
 remain available after publication. For lists over 75 entries, the guild
 button shows **Publish first 75** and keeps the rest in the basket for the
-next batch. B5 delivers individual orders as its queue drains.
+next batch. B6 delivers individual orders as its queue drains.
 
 ## Workshop
 
@@ -204,8 +204,7 @@ ordering a valid item. Use Orders to return to the board.
 Opening your own profession shares your character name and GUID, profession,
 reported skill, output and ingredient IDs and quantities with your guild.
 Bag contents stay local. Other users can retain and relay your last snapshot
-while you are offline. Both sides need 0.4.0a or later for this feature. The B5 order
-protocol is unchanged. The catalog never takes priority over order messages.
+while you are offline. Both sides need B6 for catalog exchange. The catalog never takes priority over order messages.
 
 Unchanged scans generate no profession update. Changed professions transfer
 as a complete snapshot on request, up to 46,080 bytes. Filtered lists merge
@@ -262,13 +261,13 @@ Unverified, Conflict and Ver. mismatch require Take Anyway, including by drag.
 Version mismatch means a recent probe saw an incompatible customer client.
 This advisory expires after 90 seconds. Legacy replies have no GUID, so it
 uses the name only when it maps to one known author. Use /cterrace ping
-to check again. A recent B5 message from that GUID takes precedence.
+to check again. A recent B6 message from that GUID takes precedence.
 A conflicting customer report revokes the witness. A red Conflict can
 also indicate conflicting legacy actions. Check with the customer.
 No guild notes, messages of the day or guild information are modified.
 
-**Upgrade together.** Discovery sees older clients. B5 exchanges orders only
-with B5 clients and rebuilds the local index from saved B4 events. Each customer imports their own active 0.3.0c orders once.
+**Upgrade together.** Discovery sees older clients. B6 exchanges orders only
+with B6 clients and rebuilds the local index from saved B4/B5 events. Each customer imports their own active 0.3.0c orders once.
 Other players receive those orders when a copy becomes available. Old local
 orders and samples stay private. The previous guild data is retained locally.
 
@@ -292,19 +291,30 @@ the missing history must wait for a replica to return.
 
 ### Storage and traffic
 
-Fully closed orders retain all journal events, including cancellation and
-receipt. Their derived cards, comment lists and version records are dropped.
-An order with any open work retains all parts for balance calculations.
+**History retention (0.7.1).** Orders with any active quantity keep their
+entire journal. Seven days after the last event on a fully closed order,
+the customer's client can replace its events with one B6 summary. The
+summary keeps the order ID, dates, customer, item or enchant, guild flag,
+completed and canceled quantities, total reward and quantities per crafter.
+Comments and individual actions are removed. After 90 days from the last
+event only the ID and timestamp remain to block stale copies. These markers
+persist and still occupy space. Checks run on load and hourly. Offline
+customers and unresolved conflicts can delay compaction.
+
+Update everyone together. B5 cannot process these records. Back up your
+SavedVariables before upgrading if you need the original history.
+Compaction is irreversible. Downgrading cannot restore deleted events.
+
 Diagnostics reports journal body bytes in KiB, archived orders and queued
 messages. The WoW save file also contains keys, settings and other data.
 Player actions take priority over history, even during multi-packet transfers.
 Each client periodically advertises its journal digest and sends individual
 checks for its own active orders. Targeted repairs can still include checks
-for other customers. The wire protocol remains B5.
+for other customers. The wire protocol remains B6.
 
-**Privacy and trust.** Each character stores the full guild journal, including
-old comments and closed orders. New guildmates can recover that history.
-There is no automatic pruning. Relayed authorship depends on trusted clients.
+**Privacy and trust.** Each character stores a copy of the retained guild history.
+New guildmates can recover that history. Relayed authorship and closure
+records depend on trusted guild clients. A matching checksum is not proof of origin.
 GUIDs identify customers and crafters. Only imported B2 assignments without a
 GUID use names until the first action. Each client checks display priority
 independently. This does not authenticate the entire journal.
@@ -323,7 +333,7 @@ separately marks incoming requests seen in the past minute. This is a snapshot,
 not a live roster. Both players should install 0.4.0a or later for the test.
 
 The request and response carry a mode, six-digit request ID, protocol number
-and addon version. B5 replies append the board protocol number. Legacy unversioned requests still get a legacy response.
+and addon version. B6 replies append the board protocol number. Legacy unversioned requests still get a legacy response.
 Only matching versioned replies count as peers. A successful send or a self
 echo alone does not confirm delivery to another player.
 

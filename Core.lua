@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.7.1"
+local prefix, version = "CTerrace01", "0.8.0"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -1936,8 +1936,8 @@ do
         keys,replica=nil,nil
         return true
     end
-    local function replay(root,focus,restoring)
-        local events=history[root]
+    local function replay(root,focus,restoring,preview)
+        local events=preview or history[root]
         table.sort(events,earlier)
         -- A rollback can produce two bodies for one legacy action. Keep
         -- both for recovery but apply only the earliest deterministic variant.
@@ -1946,7 +1946,7 @@ do
             if not seen[e.id] then
                 seen[e.id]=true
                 unique[#unique+1]=e
-            elseif not conflicts[root] then
+            elseif not preview and not conflicts[root] then
                 conflicts[root]=true
                 net.conflicts=net.conflicts+1
                 if not restoring then say("Conflicting order history. Check the balance before crafting.") end
@@ -1976,7 +1976,7 @@ do
                 changed=moved
                 if e==events[#events] then applied=n or (e==base and 1 or 0) end
             end
-            if n and e.author==guid then
+            if not preview and n and e.author==guid then
                 local old=results[e.check]
                 if (old and old~=n) or (e==focus and n==0) then
                     say("Order #G"..root:match("(%d+)$").." reconciled. "..e.kind.." applied: "..n.." of "..(e.amount or 1)..". Check the board.")
@@ -1984,6 +1984,7 @@ do
                 results[e.check]=n
             end
         end
+        if preview then return state.orders,comments end
         local active=false
         for _,row in ipairs(state.orders) do
             if row.stage<=3 then active=true break end
@@ -2040,6 +2041,73 @@ do
         data.versions[root]={owner=base.actor,ownerGUID=base.author,edit=editID,conflict=conflicts[root],rev=#history[root],active=active,
             check=#history[root].."."..checksum(table.concat(bodies,"\n"))}
         return changed,applied
+    end
+    -- Only History requests these snapshots. Never retain derived rows in the DB.
+    function net.historySource(store)
+        local roots,localRows={},{}
+        if store==data then
+            for root,ids in pairs(closed) do
+                if type(ids)~="string" or due[root] then roots[#roots+1]=root end
+            end
+        else
+            local active={}
+            for _,o in ipairs(store.orders) do
+                local root=o.root or o.id
+                if o.stage<=3 then active[root]=true
+                elseif o.stage==5 or o.stage==6 then
+                    localRows[root]=localRows[root] or {}
+                    table.insert(localRows[root],o)
+                end
+            end
+            for root in pairs(localRows) do if not active[root] then roots[#roots+1]=root end end
+        end
+        return roots,function(root)
+            local rows,comments=localRows[root],store.comments[root]
+            if store==data then
+                local ids=closed[root]
+                if not ids then return end
+                if type(ids)=="string" then
+                    if not due[root] or now()>=due[root] then return end
+                    local f=split(store.journal[ids])
+                    local r={root=root,finished=tonumber(f[3]),posted=tonumber(f[4]),guild=f[5]=="1",
+                        itemID=tonumber(f[6]),spellID=tonumber(f[7]),item=dec(f[8],320),customer=dec(f[9],64),
+                        done=tonumber(f[10]),cancel=tonumber(f[11]),reward=tonumber(f[12]),workers={},compact=true,
+                        mine=root:match("^([%w%-]+)%.")==guid}
+                    for i=13,#f,2 do
+                        local name=dec(f[i],64)
+                        r.workers[name]=tonumber(f[i+1])
+                        if name==me then r.work=true end
+                    end
+                    return r
+                end
+                local events={}
+                for i,id in ipairs(ids) do
+                    local e=parse(store.journal[id])
+                    e.check=id
+                    events[i]=e
+                end
+                rows,comments=replay(root,nil,true,events)
+            end
+            if not rows then return end
+            local r={root=root,done=0,cancel=0,reward=0,finished=0,workers={},notes=comments}
+            for _,o in ipairs(rows) do
+                if o.item and not r.item then
+                    r.item,r.itemID,r.spellID,r.icon=o.item,o.itemID,o.spellID,o.icon
+                    r.customer,r.guild,r.posted,r.mine=o.customer,o.guild,o.posted,net.owns(o)
+                end
+                r.finished=math.max(r.finished,o.finished or o.cancelled or o.archived or o.posted or 0)
+                r.reward=r.reward+(o.reward or 0)
+                if o.stage==6 then r.cancel=r.cancel+o.qty
+                elseif o.stage==5 then
+                    r.done=r.done+o.qty
+                    if o.crafter then
+                        r.workers[o.crafter]=(r.workers[o.crafter] or 0)+o.qty
+                        if net.assigned(o) then r.work=true end
+                    end
+                end
+            end
+            if r.item then return r end
+        end
     end
     local function index(e)
         if type(closed[e.root])=="string" then return false end
@@ -4414,6 +4482,208 @@ function book.basketWindow(w,data,open,refresh)
     return page
 end
 
+function book.historyWindow(w,data,open)
+    local page=CreateFrame("Frame",nil,w)
+    page:SetPoint("TOPLEFT",16,-54)
+    page:SetSize(815,484)
+    page:SetFrameLevel(w:GetFrameLevel()+12)
+    page:EnableMouse(true)
+    fill(page,.085,.062,.044,1)
+    parchment(page,2,.22)
+    local function label(x,y,width,s,font,align)
+        local l=textAt(page,font or "GameFontNormal",x,y,width,align)
+        l:SetText(s)
+        return l
+    end
+    local function when(t)
+        return date and date("%Y-%m-%d  %H:%M",t) or tostring(t)
+    end
+    local function outcome(r)
+        if r.done==0 then return "|cffff9566Canceled|r" end
+        if r.cancel>0 then return "|cffffcc55Partial|r" end
+        return "|cff55e78cCompleted|r"
+    end
+    label(14,15,90,"History","GameFontNormalLarge")
+    local search=CreateFrame("EditBox",nil,page,"InputBoxTemplate")
+    page.search=search
+    search:SetPoint("TOPLEFT",177,-10)
+    search:SetSize(209,24)
+    search:SetAutoFocus(false)
+    search:SetMaxLetters(80)
+    label(110,16,62,"Search")
+    strip(page,8,46,440,30,.15,.105,.065)
+    strip(page,455,46,1,426,.54,.37,.15)
+    strip(page,463,46,344,30,.15,.105,.065)
+    local count=label(18,54,328,"")
+    label(338,54,100,"Status",nil,"RIGHT")
+    local title=label(475,54,320,"Order details")
+    local detail=label(475,88,320,"","GameFontHighlight")
+    detail:SetWordWrap(true)
+    local note=label(475,311,320,"","GameFontHighlightSmall")
+    note:SetWordWrap(true)
+    note:SetHeight(92)
+    note:SetJustifyV("TOP")
+    local hint=label(475,286,310,"")
+    local rowButtons={}
+    local all,list,selected,start,section={}, {},nil,1,1
+    local scopes={"All Orders","My Orders","My Work","Guild Orders"}
+    local states={"All Statuses","Completed","Canceled","Partial"}
+    local days={30,7,90,0}
+    local scope,state,period=1,1,1
+    local prev,nextBtn,repeatBtn,up,down
+    local function render()
+        local n=#list
+        count:SetText(page.loading and "Reading history..." or n==0 and "No matching orders" or
+            string.format("Orders   %d–%d / %d",start,math.min(start+7,n),n))
+        prev:SetEnabled(start>1)
+        nextBtn:SetEnabled(start+8<=n)
+        for i,b in ipairs(rowButtons) do
+            local r=list[start+i-1]
+            b.entry=r
+            if r then
+                b.icon:SetTexture(orderIcon(r))
+                b.title:SetText(r.item.."  ×"..(r.done+r.cancel))
+                b.sub:SetText(r.customer.."   •   "..when(r.finished))
+                b.status:SetText(outcome(r))
+                b.bg:SetColorTexture(.55,.36,.1,r==selected and .55 or i%2==1 and .12 or 0)
+                b:Show()
+            else b:Hide() end
+        end
+        local r=selected
+        repeatBtn:SetEnabled(r~=nil and r.done+r.cancel<=9999 and r.reward<=maxReward)
+        up:Hide() down:Hide()
+        if not r then
+            title:SetText("Order details") detail:SetText("") note:SetText("") hint:SetText("")
+            return
+        end
+        title:SetText(r.item)
+        detail:SetText(table.concat({
+            (r.guild and "Guild Order" or "Personal Order").."   •   "..outcome(r),
+            "Customer    "..r.customer,
+            "Posted    "..when(r.posted),
+            "Closed    "..when(r.finished),
+            "Duration    "..duration(math.max(0,r.finished-r.posted)),
+            "Completed    "..r.done.."     Canceled    "..r.cancel,
+            "Total reward    "..(r.reward>0 and money(r.reward) or "Not specified")
+        },"\n\n"))
+        local people={}
+        for name,q in pairs(r.workers) do people[#people+1]=name.."   ×"..q end
+        table.sort(people)
+        local workers=math.max(1,math.ceil(#people/5))
+        local pages=workers+(r.notes and #r.notes or 0)
+        section=math.max(1,math.min(section,pages))
+        if section<=workers then
+            hint:SetText("Craftsmen"..(r.compact and "   •   Summary" or ""))
+            note:SetText(#people>0 and table.concat(people,"\n",(section-1)*5+1,math.min(section*5,#people)) or "No recorded crafter")
+        else
+            hint:SetText("Comment "..(section-workers).." / "..#r.notes)
+            note:SetText(r.notes[section-workers].text)
+        end
+        if pages>1 then
+            up:Show() down:Show()
+            up:SetEnabled(section>1) down:SetEnabled(section<pages)
+        end
+    end
+    local function turn(delta)
+        if start+delta<1 or start+delta>#list then return end
+        start=start+delta
+        selected,section=list[start],1
+        render()
+    end
+    local function filter()
+        local q=string.lower(search:GetText() or "")
+        local cutoff=days[period]>0 and now()-days[period]*86400 or 0
+        list={}
+        for _,r in ipairs(all) do
+            if r.finished>=cutoff and (scope==1 or scope==2 and r.mine or scope==3 and r.work or scope==4 and r.guild)
+                and (state==1 or state==2 and r.done>0 or state==3 and r.cancel>0 or state==4 and r.done>0 and r.cancel>0)
+                and r.search:find(q,1,true) then list[#list+1]=r end
+        end
+        start,section,selected=1,1,list[1]
+        render()
+    end
+    local byScope=button(page,399,10,142,scopes[1],function(b)
+        scope=scope%#scopes+1 b:SetText(scopes[scope]) filter()
+    end)
+    local byState=button(page,546,10,137,states[1],function(b)
+        state=state%#states+1 b:SetText(states[state]) filter()
+    end)
+    local byPeriod=button(page,688,10,116,"30 days",function(b)
+        period=period%#days+1
+        b:SetText(days[period]==0 and "All time" or days[period].." days") filter()
+    end)
+    for i=1,8 do
+        local b=CreateFrame("Button",nil,page)
+        rowButtons[i]=b
+        b:SetSize(440,43)
+        b:SetPoint("TOPLEFT",8,-77-(i-1)*44)
+        b.bg=fill(b,.4,.25,.1,.15)
+        b.icon=b:CreateTexture(nil,"ARTWORK")
+        b.icon:SetSize(34,34) b.icon:SetPoint("LEFT",5,0)
+        b.title=textAt(b,"GameFontNormal",48,5,281)
+        b.sub=textAt(b,"GameFontHighlightSmall",48,24,375)
+        b.status=textAt(b,"GameFontNormalSmall",331,7,99,"RIGHT")
+        b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        b:SetScript("OnClick",function(self) selected,section=self.entry,1 render() end)
+    end
+    prev=button(page,16,442,126,"Previous",function() turn(-8) end)
+    nextBtn=button(page,314,442,126,"Next",function() turn(8) end)
+    button(page,155,442,146,"Reset Filters",function()
+        scope,state,period=1,1,1
+        byScope:SetText(scopes[1]) byState:SetText(states[1]) byPeriod:SetText("30 days")
+        search:SetText("") search:ClearFocus() filter()
+    end)
+    up=button(page,716,280,36,"<",function() section=section-1 render() end)
+    down=button(page,758,280,36,">",function() section=section+1 render() end)
+    repeatBtn=button(page,552,442,165,"Repeat Order",function()
+        local r=selected
+        if not r or r.done+r.cancel>9999 or r.reward>maxReward then return end
+        page:Hide() w.highlightTab("Orders")
+        open({item=r.item,itemID=r.itemID,spellID=r.spellID,icon=r.icon,
+            qty=r.done+r.cancel,reward=r.reward},"copy")
+    end)
+    page:EnableMouseWheel(true)
+    page:SetScript("OnMouseWheel",function(_,v) turn(v>0 and -8 or 8) end)
+    search:SetScript("OnTextChanged",filter)
+    search:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+    search:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+    local roots,read,index
+    page:Hide()
+    page:SetScript("OnShow",function()
+        roots,read=net.historySource(data)
+        index,page.loading=1,true
+        filter()
+    end)
+    page:SetScript("OnUpdate",function()
+        if not page.loading then return end
+        for i=index,math.min(index+24,#roots) do
+            local r=read(roots[i])
+            if r then
+                local names={r.item,r.customer}
+                for name in pairs(r.workers) do names[#names+1]=name end
+                r.search=string.lower(table.concat(names," "))
+                all[#all+1]=r
+            end
+        end
+        index=index+25
+        if index>#roots then
+            page.loading=false
+            roots,read=nil,nil
+            table.sort(all,function(a,b)
+                if a.finished==b.finished then return a.root<b.root end
+                return a.finished>b.finished
+            end)
+            filter()
+        end
+    end)
+    page:SetScript("OnHide",function()
+        search:ClearFocus()
+        roots,read,all,list,selected,page.loading=nil,nil,{},{},nil,false
+        for _,b in ipairs(rowButtons) do b.entry=nil end
+    end)
+    return page
+end
+
 function alerts.settings(w)
     local page=CreateFrame("Frame",nil,w)
     page:SetPoint("TOPLEFT",16,-54)
@@ -4534,6 +4804,7 @@ local function sideTabs(w,navigate)
         {"Craftsmen","Trade_BlackSmithing"},
         {"Workshop","INV_Hammer_20"},
         {"Basket","INV_Misc_Bag_10"},
+        {"History","INV_Misc_Book_11"},
         {"Settings","INV_Misc_Gear_01"},
     }) do
         local label=spec[1]
@@ -4917,7 +5188,12 @@ local function createBoard()
         if settings then settings:Hide() end
         if workshop then workshop:Hide() end
         if w.basket then w.basket:Hide() end
-        if label=="Basket" then
+        if w.history then w.history:Hide() end
+        if label=="History" then
+            if browser then browser:Hide() end
+            if not w.history then w.history=book.historyWindow(w,data,open) end
+            w.history:Show()
+        elseif label=="Basket" then
             if browser then browser:Hide() end
             if not w.basket then w.basket=book.basketWindow(w,data,open,refresh) end
             w.basket:Show()
@@ -5011,6 +5287,7 @@ local function createBoard()
     end)
     w:SetScript("OnShow",function() alerts.clear() fit() tick() end)
     w:SetScript("OnHide",function()
+        if w.history then w.history:Hide() end
         if w.basket then w.basket:Hide() end
         if workshop then workshop:Hide() end
         if settings then settings:Hide() end

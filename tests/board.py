@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.7.1','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.8.0','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.7.1','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.8.0','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.7.1'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.8.0'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':6'
 b.cmd('users')
-assert 'Alice-Forever  v0.7.1 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.8.0 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.7.1' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.8.0' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -158,6 +158,7 @@ function UnitName() return "Arthur" end
 function apiLevel() return 2 end
 elements={}; slots={}; buttons={}
 api={GetFrameLevel=apiLevel}
+function api:SetHighlightTexture() end
 function api:SetScript(key,f) self[key]=f end
 function api:SetMultiLine(on) self.multiline=on end
 function api:SetFontObject(font) self.font=font end
@@ -1376,7 +1377,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.7.1","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.8.0","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1849,8 +1850,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.7.1","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.7.1","0.9.1")+":6","Future")
+deliver(g,"R"+q[1:].replace("0.8.0","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.8.0","0.9.1")+":6","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1888,7 +1889,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.7.1","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.8.0","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -2002,6 +2003,26 @@ for finish in ("complete","cancel"):
         a.execute('act(1,"Cancel Order"); buttons["Cancel Order"]:OnClick()')
     pump([a,b])
     saved=snapshot(a.globals().CraftsmensTerraceDB)
+    a.execute("""
+    function checkHistory()
+        board.sideTabs.History:OnClick()
+        local h=board.history
+        while h.loading do h:OnUpdate() end
+        for _,e in ipairs(elements) do
+            if e.parent==h and e.entry then return e.entry end
+        end
+    end
+    local r=checkHistory()
+    assert(r and r.notes[1].text=="private note" and r.done+r.cancel==4 and r.mine)
+    local h=board.history
+    h.search:SetText("absent"); h.search:OnTextChanged()
+    for _,e in ipairs(elements) do if e.parent==h then assert(not e.entry) end end
+    buttons["Reset Filters"]:OnClick()
+    buttons["Repeat Order"]:OnClick()
+    assert(not h.visible and fields[1].text=="Healing Potion" and fields[2].text=="4")
+    buttons.Close:OnClick()
+    """)
+    assert snapshot(a.globals().CraftsmensTerraceDB)==saved
     end=max(int(e.split("~")[5]) for e in journal(a).values())-100000
     assert journal(guild_client("Daelus",saved,elapsed=end+7*day-1))==journal(a)
     at=end+7*day
@@ -2013,6 +2034,22 @@ for finish in ("complete","cancel"):
     relay=guild_client("Sarinn",stale,elapsed=at)
     pump([compact,relay],120)
     assert journal(relay)==journal(compact)
+    relay.globals().complete=finish=="complete"
+    relay.execute("""
+    board.sideTabs.History:OnClick()
+    local h=board.history
+    h:OnUpdate()
+    local first
+    for _,e in ipairs(elements) do if e.parent==h and e.entry then first=e end end
+    assert(first.entry.compact and not first.entry.notes)
+    buttons["All Orders"]:OnClick()
+    assert(not first.entry)
+    buttons["My Orders"]:OnClick()
+    assert((first.entry~=nil)==complete)
+    if complete then assert(first.entry.workers.Sarinn==4) end
+    board.sideTabs.Orders:OnClick()
+    assert(not first.entry)
+    """)
     relay.execute("assert(#ledger().orders==0 and not slots[1].visible)")
     old=guild_client("Arthur",elapsed=at+30)
     pump([relay,old],120)
@@ -2025,6 +2062,12 @@ for finish in ("complete","cancel"):
     assert journal(reload)==journal(compact)
     reload.globals().step(3601)
     marker=next(iter(journal(reload).values()))
+    reload.execute("""
+    board.sideTabs.History:OnClick()
+    local h=board.history
+    h:OnUpdate()
+    for _,e in ipairs(elements) do if e.parent==h then assert(not e.entry) end end
+    """)
     assert marker=="~".join(summary.split("~")[:3])
     late=guild_client("Sarinn",stale,elapsed=end+91*day)
     pump([reload,late],120)
@@ -2035,6 +2078,33 @@ active=guild_client("Daelus",stale_owner,elapsed=120*day)
 active.execute("assert(#ledger().orders==1 and slots[1].order.qty==4)")
 assert len(journal(active))==1
 print("B6 active orders never expire")
+
+owner,worker=guild_client("Daelus"),guild_client("Sarinn")
+owner.execute('create(10,"split")')
+pump([owner,worker])
+worker.execute('act(1,"Take Order",4); settle(); act(7,"Mark as Ready",4)')
+pump([owner,worker])
+owner.execute("""
+act(13,"Confirm Receipt",4)
+board.sideTabs.History:OnClick()
+local h=board.history
+h:OnUpdate()
+for _,e in ipairs(elements) do if e.parent==h then assert(not e.entry) end end
+board.sideTabs.Orders:OnClick()
+act(1,"Cancel Order"); buttons["Cancel Order"]:OnClick()
+board.sideTabs.History:OnClick()
+h:OnUpdate()
+h.search:SetText("sarinn"); h.search:OnTextChanged()
+local n=0
+for _,e in ipairs(elements) do
+    if e.parent==h and e.entry then
+        n=n+1
+        assert(e.entry.done==4 and e.entry.cancel==6 and e.entry.workers.Sarinn==4)
+    end
+end
+assert(n==1)
+""")
+print("History: full and compact records, repeat, filters, partial completion and hidden markers passed")
 
 def volume():
     rows=[]
@@ -2054,6 +2124,22 @@ def volume():
     assert len(packed)==3000 and sum(v.startswith("Z~") for v in packed.values())==2500
     packed_size=len(json.dumps(snapshot(archived_owner.globals().ledger()),separators=(',',':')).encode())
     assert packed_size<size
+    archived_owner.execute("""
+    board.sideTabs.History:OnClick()
+    local h=board.history
+    for i=1,100 do h:OnUpdate() end
+    assert(not h.loading)
+    local first,n=nil,0
+    for _,e in ipairs(elements) do
+        if e.parent==h and e.entry then first=first or e; n=n+1 end
+    end
+    assert(n==8)
+    local r=first.entry
+    h:OnMouseWheel(-1); assert(first.entry~=r)
+    h:OnMouseWheel(1); assert(first.entry==r)
+    board.sideTabs.Orders:OnClick()
+    assert(not first.entry)
+    """)
     print(f"B6 volume: {size} to {packed_size} JSON bytes with 500 active orders")
     # Sample seconds (50, 110] so a manifest scheduled at exactly 60s
     # isn't discarded together with the initial sync. Jitter is 0..10s.

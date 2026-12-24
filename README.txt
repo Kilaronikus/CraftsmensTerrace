@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.7.1 | Forever 16001
+Craftsmen's Terrace 0.8.0 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Left-click the minimap anvil to toggle the board. Right-click for diagnostics.
@@ -72,9 +72,9 @@ White time always starts at publication. Gold shows the current stage.
 Release clears the current attempt. Taking again starts a fresh work timer.
 Back to Work retains the acceptance time, including time spent in Ready.
 Open orders can be edited or cancelled. Release returns an order to Open.
-Confirm Receipt on Ready sends the order straight to the hidden archive.
+Confirm Receipt on Ready archives the received quantity.
 Previously completed orders are archived automatically. Duplicate is available
-on active cards. History is not yet available.
+on active cards. History shows fully closed orders, newest first.
 Orders are saved by character. Show Samples adds interactive [Demo] cards.
 Drag them between adjacent columns just like local orders. Demo changes reset
 on /reload, and do not create saved orders.
@@ -119,6 +119,11 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.8.0 - History tab. Click filters to cycle or search by name.
+Scroll through pages. Select an order to inspect crafters and comments.
+Repeat Order opens an editable personal draft for review or the basket.
+Reopen History to refresh. Retention rules and B6 are unchanged.
+
 Changelog 0.7.1 - B6 archival. Upgrade together. Back up before updating.
 Active orders keep all events. The customer compacts fully closed orders
 after 7 days without events. After 90 days only a closure marker remains.

@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.7.1** shares new orders and comments automatically over GUILD.
+Version **0.8.0** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B6 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## B6 diagnostics
@@ -21,6 +21,26 @@ Download **CraftsmensTerrace.zip** from [Releases](https://github.com/Kilaroniku
 Extract directly into `_forever_/Interface/AddOns/`. The ZIP includes the
 `CraftsmensTerrace` folder. Skip GitHub's automatic source archives.
 Restart WoW after first installation. For updates, replace the files and use `/reload`.
+
+## History
+
+Open the book tab **History** to browse fully closed orders. The list starts
+with the last 30 days, newest first. Click the filters to cycle through
+ownership, status and time range. Search by item, customer or crafter.
+Scroll or use **Previous** and **Next** to move eight entries at a time.
+Reopen the tab for a fresh snapshot.
+
+One row covers the entire order. A partially delivered order with a canceled
+balance appears under **Partial** and in both relevant status filters.
+Select a row to see the dates, duration, quantities and advertised reward.
+Use the arrows to page through crafters and any retained comments. Compact
+records only keep crafter names, so **My Work** uses name matching for them.
+Closure markers, active orders and samples are excluded.
+
+**Repeat Order** opens a private draft with the original item, total quantity
+and reward. Review it before creating the order or adding it to the basket.
+Priority, comments and material agreements are not copied. Totals above the
+editor limits require separate orders.
 
 ## Basket and templates
 

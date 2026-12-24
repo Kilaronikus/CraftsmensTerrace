@@ -1001,6 +1001,69 @@ ru=guild_client("Sarinn",setup='function GetLocale() return "ruRU" end')
 ru.execute('assert(buttons["+ Заказ"])')
 print("UALLF queue, cache invalidation, bilingual search, order identity and language overrides passed")
 
+# Restore a board before its local catalog is available. A failed translation
+# should get one delayed retry, even when repeated redraws occur.
+saved_ua=snapshot(ua.globals().CraftsmensTerraceDB)
+saved_ua.pop("language")
+saved_ua.pop("uaCache")
+saved_ua.pop("catalog")
+for translated in (True,False):
+    retry_client=guild_client("Sarinn",saved_ua,setup=uallf_mock)
+    retry_client.globals().translated=translated
+    retry_client.execute("""
+    probes=0
+    C_Item={GetItemInfo=function(id) if id==929 then return itemInfo("Healing Potion",929,123) end end}
+    ItemRefTooltipTextLeft1={GetText=api.GetText,SetText=api.SetText}
+    ItemRefTooltip=CreateFrame("GameTooltip")
+    function ItemRefTooltip:SetOwner() end
+    function ItemRefTooltip:ClearLines() end
+    function ItemRefTooltip:SetItemByID(id)
+        assert(id==929)
+        probes=probes+1
+        ItemRefTooltipTextLeft1:SetText(probes>1 and translated and "Зілля Зцілення" or "Healing Potion")
+    end
+    function ItemRefTooltip:GetItem() return "Healing Potion","item:929" end
+    ItemRefTooltip:Hide()
+    step(3)
+    assert(probes==1)
+    for i=1,29 do step(1); board:OnUpdate() end
+    assert(probes==1)
+    InCombatLockdown=function() return true end
+    step(2); assert(probes==1)
+    InCombatLockdown=nil
+    step(1); step(1); board:OnUpdate()
+    assert(slots[1].name.text==(translated and "Зілля Зцілення" or "Healing Potion"))
+    assert(slots[1].order.item=="Healing Potion")
+    step(60); board:OnUpdate(); step(60)
+    assert(probes==2)
+    cmd("ua status")
+    """)
+print("Restored board UALLF retry, combat pause, repaint and bounded misses passed")
+
+fresh=guild_client("Sarinn",dict(catalog=dict(enUS=dict(
+    i929=dict(id=929,title="Healing Potion",icon=123,orderable=True)))),setup=uallf_mock)
+fresh.execute("""
+C_Item={GetItemInfo=function(id) if id==929 then return itemInfo("Healing Potion",929,123) end end}
+ItemRefTooltipTextLeft1={GetText=api.GetText,SetText=api.SetText}
+ItemRefTooltip=CreateFrame("GameTooltip")
+function ItemRefTooltip:SetOwner() end
+function ItemRefTooltip:ClearLines() end
+function ItemRefTooltip:SetItemByID(id)
+    ItemRefTooltipTextLeft1:SetText(available and "Зілля Зцілення" or "Healing Potion")
+end
+function ItemRefTooltip:GetItem() return "Healing Potion","item:929" end
+ItemRefTooltip:Hide()
+step(3)
+assert(not CraftsmensTerraceDB.uaCache.items[929])
+available=true
+buttons["+ Замовлення"]:OnClick()
+fields[1]:SetText("Healing Potion")
+buttons["Замовити"]:OnClick()
+step(.5); step(1); board:OnUpdate()
+assert(slots[1].name.text=="Зілля Зцілення")
+""")
+print("New board entry rescans a previous catalog miss immediately")
+
 chief=guild_client("Chief")
 reader=guild_client("Reader")
 chief.execute("""

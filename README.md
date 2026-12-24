@@ -18,6 +18,12 @@ the translated name. Hover a known enchant to learn its translated spell name
 when UALLF provides one. Updating UALLF invalidates cached translations.
 Changing the interface language does not install another game locale.
 
+Active orders take priority over background indexing, including after login.
+If a lookup fails, Terrace schedules one more check after 30 seconds.
+`/cterrace ua status` reports cached names and session counts for unavailable
+item data, tooltip failures and untranslated results. An untranslated result
+alone does not prove the name is missing from UALLF.
+
 ## B6 diagnostics
 
 **Pending** counts incomplete messages. Each sender can occupy eight of the

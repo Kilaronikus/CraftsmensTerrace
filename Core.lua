@@ -1235,7 +1235,20 @@ local function searchLower(text)
     end))
 end
 local uaPending={}
-local function probeUA(id,quiet)
+-- Active orders bypass the catalog backlog. Deduplicate by order and item,
+-- independent of how often the board redraws or a batch is split.
+loc.boardRoots,loc.priority,loc.misses={},{},{}
+function loc.onBoard(o)
+    if not loc.enabled or not o or o.sample or o.spellID or not B.columns[o.stage] then return end
+    local id,root=o.itemID,o.root or o.id
+    if type(id)~="number" or id<=0 or not root or uaNames[id] or loc.boardRoots[root]==id then return end
+    loc.boardRoots[root]=id
+    local miss=loc.misses[id]
+    if not loc.priority[id] then
+        loc.priority[id]={due=miss and miss.board and miss.after or 0}
+    end
+end
+local function probeUA(id,quiet,job)
     if uaPending[id] then return end
     local tip=ItemRefTooltip
     if not tip or not (tip.SetItemByID or tip.SetHyperlink) then return say("ItemRefTooltip unavailable.") end
@@ -1264,12 +1277,23 @@ local function probeUA(id,quiet)
     local tries=0
     local function attempt()
         tries=tries+1
-        local function finish(message)
+        local function finish(message,reason)
             uaPending[id]=nil
+            if loc.enabled then
+                if uaNames[id] then
+                    loc.misses[id]=nil
+                elseif reason then
+                    local due=GetTime()+30
+                    loc.misses[id]={reason=reason,after=due,board=job~=nil}
+                    if job and not job.retry then loc.priority[id]={due=due,retry=true} end
+                end
+            end
             if quiet then loc.busy=false else say(tag..message) end
         end
-        local function retry(reason)
-            if not delays[tries] or not (C_Timer and C_Timer.After) then return finish(reason) end
+        local function retry(reason,kind)
+            if not delays[tries] or not (C_Timer and C_Timer.After) then
+                return finish(reason,kind or "tooltip")
+            end
             C_Timer.After(delays[tries],attempt)
         end
         if tip:IsShown() or (InCombatLockdown and InCombatLockdown()) or (IsShiftKeyDown and IsShiftKeyDown()) then
@@ -1282,7 +1306,7 @@ local function probeUA(id,quiet)
             end
             local cached=catalog["i"..id]
             title=cached and cached.orderable and cached.title
-            if not title then return retry("Item info unavailable after retries.") end
+            if not title then return retry("Item info unavailable after retries.","data") end
         end
         local ok,line,reason=pcall(read,tries>1 and (link or "item:"..id))
         tip:Hide()
@@ -1290,7 +1314,7 @@ local function probeUA(id,quiet)
         if title==line or not line:find("[\208\209\210]") then
             if not quiet and tries<3 then return retry(title.."  (no translation)") end
             if not quiet then uaNames[id]=nil end
-            return finish(title.."  (no translation)")
+            return finish(title.."  (no translation)","untranslated")
         end
         local e=readItem(id)
         if e and uaNames[id]~=line then
@@ -1298,24 +1322,34 @@ local function probeUA(id,quiet)
             revision=revision+1
             loc.repaint=loc.repaint or GetTime()+.6
         end
-        finish(title.."  →  "..line..(e and "  [search]" or "  [display only]"))
+        finish(title.."  →  "..line..(e and "  [search]" or "  [display only]"),"data")
     end
     uaPending[id]=true
     attempt()
 end
 function loc.step(t)
     if not loc.enabled or loc.busy or t<loc.next then return end
-    local id=loc.queue[loc.head]
-    if not id then return end
     loc.next=t+.2
+    local id,job
+    for key,entry in pairs(loc.priority) do
+        if entry.due<=t and not uaPending[key] then id,job=key,entry break end
+    end
+    if not job and not loc.queue[loc.head] then return end
     local tip=ItemRefTooltip
     if not tip or not (tip.SetItemByID or tip.SetHyperlink) then return end
     if tip:IsShown() or (InCombatLockdown and InCombatLockdown()) or (IsShiftKeyDown and IsShiftKeyDown()) then return end
-    loc.head=loc.head+1
-    if loc.head>#loc.queue then loc.queue,loc.head={},1 end
-    if not uaNames[id] and not uaPending[id] and catalog["i"..id] then
+    if job then
+        loc.priority[id]=nil
+        loc.seen[id]=true
+    else
+        id=loc.queue[loc.head]
+        loc.head=loc.head+1
+        if loc.head>#loc.queue then loc.queue,loc.head={},1 end
+        if loc.misses[id] or loc.priority[id] or not catalog["i"..id] then return end
+    end
+    if not uaNames[id] and not uaPending[id] then
         loc.busy=true
-        probeUA(id,true)
+        probeUA(id,true,job)
     end
 end
 
@@ -2504,6 +2538,7 @@ do
         end
         for i=#state.orders,1,-1 do
             local row=state.orders[i]
+            loc.onBoard(row)
             row.rev=#history[root]
             if restoring then data.orders[#data.orders+1]=row
             else table.insert(data.orders,1,row) end
@@ -5737,6 +5772,7 @@ local function createBoard()
         local personal={}
         for _,col in ipairs(columns) do personal[col]={} end
         local function include(o)
+            loc.onBoard(o)
             summarize(totals,o)
             local col=columns[o.stage]
             if col and (not data.mine or net.owns(o) or net.assigned(o)) then
@@ -5819,7 +5855,13 @@ local function restoreButton()
 end
 local function command(cmd)
     cmd = cmd:lower():match("^%s*(.-)%s*$")
-    if cmd=="ua" then
+    if cmd=="ua status" then
+        if not loc.enabled then return say("UALLF scan inactive.") end
+        local counts={data=0,tooltip=0,untranslated=0}
+        for _,miss in pairs(loc.misses) do counts[miss.reason]=counts[miss.reason]+1 end
+        say(("UALLF: %d cached, %d untranslated, %d item data misses, %d tooltip misses, %d board checks queued."):format(
+            countKeys(uaNames),counts.untranslated,counts.data,counts.tooltip,countKeys(loc.priority)))
+    elseif cmd=="ua" then
         for _,id in ipairs({929,3827,3575}) do probeUA(id) end
     elseif cmd:match("^ua %d+$") then
         local id=tonumber(cmd:match("%d+"))

@@ -942,6 +942,20 @@ def guild_client(player, saved=None, closed=False, realm='Forever', server='123'
     return vm
 
 def pump(clients,ticks=32,drop=None):
+    # The guild roster comes from each simulated player's own identity,
+    # independently of the GUID inside any received packet.
+    for vm in clients:
+        g=vm.globals()
+        if g.GetGuildRosterInfo is None or g.simRoster is not None:
+            g.simRoster=vm.table_from([(other.globals().player+"-Forever",other.globals().UnitGUID())
+                                       for other in clients if other!=vm],recursive=True)
+            vm.execute("""
+            function GetNumGuildMembers() return #simRoster end
+            function GetGuildRosterInfo(i)
+                return simRoster[i][1],"Member",4,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,simRoster[i][2]
+            end
+            fire(nil,"GUILD_ROSTER_UPDATE")
+            """)
     for _ in range(ticks):
         for vm in clients:
             g=vm.globals()
@@ -1156,7 +1170,7 @@ function checkRank(expected)
 end
 """
 pump([chief,reader])
-reader.execute(roster_ui+"""
+reader.execute("simRoster=nil; "+roster_ui+"""
 checkRank(false)
 speak=true checkRank(true)
 twins=true checkRank(true)
@@ -1181,7 +1195,9 @@ def short_sender(src,dst,msg):
         return True
     return False
 pump([chief,short_reader],400,short_sender)
-short_reader.execute("checkRank(false) twins=false checkRank(true)")
+short_reader.execute('assert(#ledger().orders==0); twins=false; fire(nil,"GUILD_ROSTER_UPDATE"); cmd("sync")')
+pump([chief,short_reader],100,short_sender)
+short_reader.execute("checkRank(true)")
 print("Guild priority follows roster rights, name ambiguity, relay and live confirmation")
 
 notice_ui="""
@@ -1427,7 +1443,9 @@ print("Guild live orders: closed UI, split, receipt, release, packet loss, reloa
 # Only one crafter can take the last batch, even with interleaved requests.
 late.execute('guild="Terrace"; fire(nil,"PLAYER_GUILD_UPDATE"); openBoard()')
 pump([customer,late,worker])
-for vm in [worker,late]: vm.execute('stamp=200000; act(1,"Take Order",5); assert(buttons["Take Anyway"].parent.visible); buttons["Take Anyway"]:OnClick()')
+# Advance all clocks past the trust TTL without injecting a future event.
+for vm in (worker,late,customer): vm.execute("clock=100000; stamp=200000")
+for vm in [worker,late]: vm.execute('act(1,"Take Order",5); assert(buttons["Take Anyway"].parent.visible); buttons["Take Anyway"]:OnClick()')
 pump([customer,late,worker])
 for vm in [customer,late,worker]:
     vm.execute('assert(not slots[1].visible and slots[7].order.qty==5 and slots[7].order.crafter=="Late" and not slots[8].visible)')
@@ -2404,6 +2422,7 @@ print("Local schematic, guild snapshot, offline relay, craftsmen view and order 
 # Reuse a real scan and repeat live packets, including name-only starter orders.
 alch=guild_client("Alchemist",snapshot(book_owner.globals().CraftsmensTerraceDB))
 origin=guild_client("Sender")
+pump([origin,alch],0)
 alch.execute(notice_ui+"""
 board.sideTabs.Settings:OnClick()
 chooseOption("My Professions",true)
@@ -2864,6 +2883,261 @@ def stress():
         vm.execute('local total=0; for _,o in ipairs(ledger().orders) do assert(o.stage==2); total=total+o.qty end; assert(total==100 and #ledger().orders==10)')
     print("100 clients, 20 concurrent claims, 10 disconnected listeners, 100 units and identical journals passed")
 
+def audit():
+    global code
+    root='Player-123-Daelus.99900.1'
+    base=old_order(2)
+    edit=base.replace('777~1','777~2').replace('99900~0~CREATE~0','99920~0~EDIT~2').replace('P~~1~2','P~~1~3')
+    z=f'Z~{root}~99910~99900~0~929~~Healing Potion~Daelus~0~2~0'
+    def restored(bodies):
+     guid='Player-123-Reader'
+     return guild_client('Reader',{'guildBoards':{'Forever/Terrace/'+guid:dict(serial=1,journal=dict(enumerate(bodies)))}},elapsed=8*day)
+    def big(n):
+     return base.replace('~T~0~0',('~C~99900~1~'+'x'*120)*n+'~T~0~0')
+
+    # Validate both restore orders, previous owner and third-party copies.
+    for records in ([base,edit,z],[z,edit,base]):
+        vm=restored(records)
+        assert len(journal(vm))==2 and vm.globals().ledger().orders[1].qty==3
+        assert z in vm.globals().ledger().held.values()
+        again=guild_client("Reader",snapshot(vm.globals().CraftsmensTerraceDB),elapsed=9*day)
+        assert journal(again)==journal(vm)
+    for stamp in (99910,99920):
+        vm=restored([base,edit,z.replace("99910",str(stamp))])
+        assert len(journal(vm))==2
+    for bad in [base.replace("99900~0~CREATE","9999999999~0~CREATE"),
+                base.replace("P~~1~2","P~~1~10000"),base+"~V~10000000000~0",
+                base.replace("~2~99900~","~2~9999999999~")]:
+        vm=legacy_journal("Reader",[bad])
+        assert not journal(vm) and vm.globals().ledger().invalid[1]==bad
+    print("B6 conflicting backup, shuffled seal, time and amount bounds passed")
+
+    chief=guild_client("Chief")
+    chief.execute("create(1); settle()")
+    for config,channel,expected in [("swap=true","Chief-Forever",0),("twins=true","Chief",0),
+                                     ("twins=true","Chief-Other",0),("twins=true","Chief-Forever",1),
+                                     ("","Chief",1)]:
+        vm=guild_client("Reader")
+        vm.execute(roster_ui+config+'; fire(nil,"GUILD_ROSTER_UPDATE")')
+        for msg in chief.globals().out.values():
+            vm.globals().fire(None,"CHAT_MSG_ADDON","CTerrace01",msg,"GUILD",channel)
+        assert len(journal(vm))==expected,(config,channel)
+    vm=guild_client("Reader")
+    for msg in chief.globals().out.values(): deliver(vm.globals(),msg,"Chief")
+    vm.execute('board:OnUpdate();assert(slots[1].tag.text:find("Unverified"))')
+    print("B6 full, ambiguous, unavailable and contradictory roster identities passed")
+
+    # Each body is legal B6, but takes >30 seconds at one fragment per tick.
+    for interrupted in (False,True):
+        sender=legacy_journal("Daelus",[big(310)])
+        receiver=guild_client("Client")
+        pump([sender,receiver],80)
+        assert not journal(receiver)
+        if interrupted:
+            pump([sender,receiver],540,lambda *_: True)
+            assert not journal(receiver)
+            receiver.execute('cmd("sync")')
+        pump([sender,receiver],900)
+        assert journal(receiver)==journal(sender)
+    print("B6 slow repair, interruption and eventual resync passed")
+
+    # New orders arriving during a multi-page walk must not shift the cursor.
+    sender=legacy_journal("Daelus",[old_order(1,i).replace("777~1~",f"777~{i}~") for i in range(1,55)])
+    receiver=guild_client("Visitor")
+    for _ in range(100):
+        pump([sender,receiver],1)
+        if journal(receiver): break
+    assert 0<len(journal(receiver))<24
+    sender.execute('create(3,"editing during sync")')
+    pump([sender,receiver],550)
+    assert journal(receiver)==journal(sender) and len(journal(sender))==55
+    print("B6 multi-page sync during concurrent edit passed")
+
+    # Force a real oversized EDIT using legal individual comments. The open form,
+    # serial, ledger, visible quantity and original comments must survive failure.
+    vm=legacy_journal("Daelus",[big(350)])
+    before=snapshot(vm.globals().ledger())
+    vm.execute("""
+    act(1,"Edit")
+    fields[2]:SetText("3")
+    fields[3]:SetText(string.rep("ж",100))
+    buttons.Save:OnClick()
+    assert(fields[1].parent.parent:IsShown() and fields[2].text=="3")
+    assert(slots[1].order.qty==2)
+    """)
+    assert snapshot(vm.globals().ledger())==before
+    vm.execute('fields[3]:SetText("ok"); buttons.Save:OnClick(); assert(slots[1].order.qty==3)')
+    assert len(journal(vm))==2
+    print("Oversized edit remains a draft; shorter retry succeeds once")
+
+    # Match the simulated picker (name + icon, no cached item ID).
+    vm=legacy_journal("Daelus",[big(350).replace("929~~~","~~Interface%5CIcons%5CINV_Potion_51~")])
+    before=snapshot(vm.globals().ledger())
+    vm.execute("""
+    create(1,string.rep("ж",100))
+    assert(fields[1].parent.parent:IsShown() and fields[3].text==string.rep("ж",100))
+    """)
+    assert snapshot(vm.globals().ledger())==before
+    vm.execute("""
+    fields[3]:SetText("ok"); buttons["Create Order"]:OnClick()
+    assert(not fields[1].parent.parent:IsShown() and slots[1].order.qty==3)
+    """)
+    assert len(journal(vm))==2
+
+    # A valid prefix commits once; invalid rows and the suffix remain retryable.
+    cart=guild_client("Shopper")
+    cart.execute(basket_ui+"""
+    buttons["+ New Order"]:OnClick(); basketForm(5,"first"); buttons["Add to Basket"]:OnClick()
+    board.sideTabs.Basket:OnClick()
+    for _,note in ipairs({"second","third"}) do
+        buttons["+ Add Item"]:OnClick(); basketForm(5,note); buttons["Add Item"]:OnClick()
+    end
+    local rows=myBasket().rows
+    rows[2].reward=10000000000
+    buttons["Publish All"]:OnClick()
+    assert(#rows==2 and rows[1].note=="second" and rows[2].note=="third")
+    assert(ledger().orders[1].qty==5 and ledger().orders[1].reward==10000)
+    rows[1].reward=10000
+    buttons["Publish All"]:OnClick()
+    assert(#rows==0 and ledger().orders[1].qty==15 and ledger().orders[1].reward==30000)
+    """)
+    assert len(journal(cart))==3
+    print("Basket prefix and exact retry balance passed")
+
+    for lang,unit,reset in (("enUS","days","Reset Filters"),("ukUA","днів","Скинути фільтри"),("ruRU","дней","Сбросить фильтры")):
+        vm=guild_client("Reader",dict(language=lang))
+        vm.globals().periodLabel="30 "+unit
+        vm.globals().resetLabel=reset
+        vm.execute("""
+        board.sideTabs.History:OnClick()
+        local periodButton=buttons[periodLabel]
+        assert(periodButton)
+        periodButton:OnClick(); assert(periodButton.text~=periodLabel)
+        buttons[resetLabel]:OnClick(); assert(periodButton.text==periodLabel)
+        """)
+    print("History default and reset labels in three locales passed")
+
+    def interruptions(participants):
+        owner,worker,listener=participants
+        owner.execute('buttons["+ New Order"]:OnClick(); fields[1]:SetText("Healing Potion"); fields[2]:SetText("7"); fields[6]:SetText("11"); buttons["Create Order"]:OnClick()')
+        pump(participants,50)
+        worker.execute('act(1,"Take Order",3)')
+        def repeat(src,dst,msg):
+            if dst=="Watcher": return True
+            if dst!=src:
+                deliver((worker if dst=="Worker" else owner).globals(),msg,src)
+            return False
+        pump(participants,40,repeat)
+        worker.execute('act(7,"Mark as Ready",3)')
+        pump([owner,worker],24)
+        owner.execute('act(13,"Confirm Receipt",3)')
+        pump([owner,worker],30)
+        pump([worker,listener],520)
+        for member in participants:
+            assert journal(member)==journal(owner)
+            member.execute("""
+            local n,reward,open,done=0,0,0,0
+            for _,o in ipairs(ledger().orders) do
+                n=n+o.qty; reward=reward+(o.reward or 0)
+                if o.stage==1 then open=open+o.qty end
+                if o.stage==5 then done=done+o.qty end
+            end
+            assert(n==7 and open==4 and done==3 and reward==11)
+            """)
+    interruptions([guild_client(n) for n in ("Owner","Worker","Watcher")])
+    print("Three clients: duplicate delivery, disconnected listener, offline owner, quantity and reward passed")
+
+    # Exercise real UI with reduced budgets. No production limit is edited.
+    def constrained(name):
+        global code
+        original=code
+        try:
+            code=original+"\nAuditNet=net; AuditBook=book"
+            return guild_client(name)
+        finally:
+            code=original
+
+    vm=constrained("Budget")
+    vm.execute("""
+    AuditNet.limits.events=0
+    create(4,"retry me")
+    assert(#ledger().orders==0 and ledger().serial==0 and fields[1].parent.parent:IsShown())
+    assert(fields[3].text=="retry me")
+    AuditNet.limits.events=1
+    buttons["Create Order"]:OnClick()
+    assert(#ledger().orders==1 and ledger().serial==1)
+    create(5,"second")
+    assert(ledger().orders[1].qty==4 and fields[1].parent.parent:IsShown())
+    assert(#ledger().comments[ledger().orders[1].root]==1)
+    AuditNet.limits.events=2
+    buttons["Create Order"]:OnClick()
+    assert(#ledger().orders==1 and ledger().orders[1].qty==9)
+    """)
+    sender=legacy_journal("Daelus",[edit])
+    vm=constrained("Reader")
+    vm.execute('AuditNet.limits.orphans=0')
+    pump([sender,vm],96)
+    assert not journal(vm)
+    owner=legacy_journal("Owner",[base,edit])
+    pump([owner,vm],640)
+    assert journal(vm)==journal(owner) and vm.globals().ledger().orders[1].qty==3
+    source=constrained("Maker")
+    source.execute("""
+    local dir=AuditBook.directory()
+    local t={guid=UnitGUID(),name=player,at=stamp,label="Alchemy",source="all",rank=300,cap=300,recipes={}}
+    for i=1,200 do t.recipes[i]={output=929,low=1,high=1,materials={}} end
+    AuditBook.publish(dir,UnitGUID().."/Alchemy",t)
+    """)
+    vm=constrained("Listener")
+    vm.execute("AuditNet.limits.recipes=199")
+    pump([source,vm],180)
+    vm.execute("assert(not next(AuditBook.directory())); AuditNet.limits.recipes=200")
+    source.execute('cmd("sync")')
+    pump([source,vm],180)
+    vm.execute("local _,t=next(AuditBook.directory()); assert(t and t.recipes[200])")
+    print("B6 journal refusal and merge retry, orphan recovery and profile budget passed")
+
+    # A matching direct report must come from the customer's roster identity.
+    owner=guild_client("Chief")
+    owner.execute("create(2); settle()")
+    observer=guild_client("Observer")
+    observer.execute(roster_ui+'; fire(nil,"GUILD_ROSTER_UPDATE")')
+    for msg in owner.globals().out.values():
+        if ":V~" not in msg: deliver(observer.globals(),msg,"Chief")
+    trust(observer,"Verified")
+    observer.execute('step(95); swap=true; fire(nil,"GUILD_ROSTER_UPDATE")')
+    owner.execute('step(95);out={};cmd("sync");settle()')
+    for msg in owner.globals().out.values():
+        if ":V~" in msg: deliver(observer.globals(),msg,"Chief")
+    trust(observer,"Witnessed")
+    print("Roster mismatch cannot renew a prior direct report")
+
+    # Deferred repair paints must not close an unrelated New Order draft.
+    reader=guild_client("Reading")
+    reader.execute('buttons["+ New Order"]:OnClick(); fields[3]:SetText("keep")')
+    pump([legacy_journal("Archive",[base,edit]),reader],96)
+    reader.execute('assert(fields[1].parent.parent:IsShown() and fields[3].text=="keep" and slots[1].order.qty==3)')
+    print("Repair refresh preserves unrelated drafts")
+
+    # Optional local compatibility run against the audited release (not needed
+    # in shallow CI checkouts). Invoke with python tests/board.py --mixed-b6.
+    import sys
+    if "--mixed-b6" in sys.argv:
+        import subprocess
+        original=subprocess.check_output(["git","show","25215cddeb3e3d9d0a04a4245acf6b76f02ecd07:Core.lua"]).decode("utf8")
+        fixed=code
+        try:
+            for i in range(3):
+                party=[]
+                for pos,n in enumerate(("Owner","Worker","Watcher")):
+                    code=original if pos==i else fixed
+                    party.append(guild_client(n))
+                interruptions(party)
+                print("0.9.1 mixed client passed",i)
+        finally:
+            code=fixed
+
 if __name__=="__main__":
+    audit()
     volume()
     stress()

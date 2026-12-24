@@ -38,3 +38,51 @@ print("779 items, 60 bilingual queries, ms:",measure(vm,seq))
 vm.execute("collectgarbage('collect'); collectgarbage('stop'); startKB=collectgarbage('count'); "+seq)
 print("Temporary Lua allocation, KiB:",round(vm.eval("collectgarbage('count')-startKB")))
 vm.execute("collectgarbage('restart')")
+
+# Profile isolated stages without adding production globals to the addon.
+import board as harness
+from board import old_order, legacy_journal
+
+original=harness.code
+try:
+    harness.code=original+"\nTestBook=book; TestNet=net"
+    rows=[]
+    for i in range(1,2501):
+        rows.extend([old_order(10,i).replace("777~1~",f"777~{i}~"),
+            f"E~Player-123-Daelus-777~{3000+i}~Player-123-Daelus.99900.{i}~Daelus~99901~0~CANCEL~10~id%3A929%3AP~base~10"])
+    hist=legacy_journal("Viewer",rows)
+finally:
+    harness.code=original
+hist.execute("""
+board.sideTabs.History:OnClick()
+h=board.history
+while h.loading do h:OnUpdate() end
+sample={}
+for i=1,2500 do sample[i]={root=tostring(i),finished=100000-i} end
+function prepare()
+    local dir=TestBook.directory()
+    for i=1,100 do
+        local t={at=i,recipes={}}
+        for j=1,200 do t.recipes[j]={output=j,low=1,high=1,materials={[929]=1}} end
+        dir[tostring(i)]=t
+    end
+    TestBook.change=TestBook.change+1
+end
+prepare()
+""")
+print("History 2500 root collection, ms:",measure(hist,"local roots=TestNet.historySource(ledger()); assert(#roots==2500)"))
+print("History 2500 final sort, ms:",measure(hist,"local a={unpack(sample)}; table.sort(a,function(x,y) if x.finished==y.finished then return x.root<y.root end return x.finished>y.finished end)"))
+print("History 2500 per search, ms:",measure(hist,'h.search:SetText("potion"); h.search:OnTextChanged()'))
+print("20 recipe lookups across 20000 recipes, ms:",measure(hist,"for i=1,20 do assert(TestBook.recipePlan(i)) end"))
+print("Cold recipe index plus 20 lookups, ms:",measure(hist,"TestBook.planIndex=nil; for i=1,20 do assert(TestBook.recipePlan(i)) end"))
+hist.execute("""
+local plan=TestBook.recipePlan(1)
+plan.rows[1].mine=100
+assert(TestBook.recipePlan(1).rows[1].mine==0)
+local dir=TestBook.directory()
+dir.new={at=999,recipes={[1]={output=1,low=2,high=2,materials={}}}}
+TestBook.change=TestBook.change+1
+assert(TestBook.recipePlan(1).low==2)
+guild="Other"; fire(nil,"PLAYER_GUILD_UPDATE")
+assert(not TestBook.recipePlan(1))
+""")

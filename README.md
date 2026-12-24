@@ -291,7 +291,12 @@ customer may edit, cancel open units or confirm receipt.
 ### Order trust
 
 On Open cards, Your order identifies the customer locally. Verified means
-a fresh direct publication or matching customer report within 90 seconds.
+a fresh direct publication or matching customer report within 90 seconds
+from a sender matched to the customer GUID in the local guild roster.
+An ambiguous short name or a contradictory GUID fails the sender check.
+Without roster data, sync can continue without granting direct evidence.
+The roster identifies the sender of a copy. B6 cannot authenticate the
+original author of a relayed event or summary.
 Witnessed means you saw the publication or a matching customer report this
 session. Partial claims preserve this status. It cannot pass through a relay.
 Replicated means another client reported a matching order or whole journal.
@@ -344,6 +349,9 @@ customers and unresolved conflicts can delay compaction.
 Update everyone together. B5 cannot process these records. Back up your
 SavedVariables before upgrading if you need the original history.
 Compaction is irreversible. Downgrading cannot restore deleted events.
+Conflicting closures and certain late events are held locally for review
+when detectable. Capacity limits can delay or prevent convergence.
+See [B6 audit and recovery limits](B6-AUDIT.md) for details.
 
 Diagnostics reports journal body bytes in KiB, archived orders and queued
 messages. The WoW save file also contains keys, settings and other data.

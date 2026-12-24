@@ -1162,6 +1162,20 @@ function loc.enqueue(e)
     loc.seen[id]=true
     loc.queue[#loc.queue+1]=id
 end
+-- Guild titles belong to the sender. Resolve the receiver's name without
+-- making an incoming item orderable or modifying the shared journal.
+loc.waitingItems={}
+function loc.clientName(id)
+    local name=query((C_Item and C_Item.GetItemInfo) or GetItemInfo,id)
+    if type(name)=="string" and name~="" then
+        loc.waitingItems[id]=nil
+        return name
+    end
+    if not loc.waitingItems[id] then
+        loc.waitingItems[id]=true
+        query(C_Item and C_Item.RequestLoadItemDataByID,id)
+    end
+end
 function loc.display(o)
     local id=o.itemID or (type(o.id)=="number" and o.id)
     local spell=o.spellID
@@ -1170,7 +1184,8 @@ function loc.display(o)
     if o.sample then return title end
     if e then loc.enqueue(e) end
     -- A recipe can carry only a short label ("Crusader"). Keep the full order title.
-    return (spell and loc.spells[spell]) or (id and uaNames[id]) or (not spell and e and e.title) or title
+    if spell then return loc.spells[spell] or title end
+    return (id and uaNames[id]) or (o.itemID and loc.clientName(id)) or (e and e.title) or title
 end
 function loc.start()
     if loc.started then return end
@@ -6013,6 +6028,10 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         if board and board.workshop then board.workshop.dirty=true end
     elseif event=="BANKFRAME_OPENED" then scanBags(true)
     elseif event=="GET_ITEM_INFO_RECEIVED" then
+        if loc.waitingItems[first] then
+            loc.waitingItems[first]=nil
+            if msg then loc.repaint=loc.repaint or GetTime()+.6 end
+        end
         if pending[first] and msg then readItem(first) end
     elseif event=="SPELL_DATA_LOAD_RESULT" then
         local label=book.waitingSpells[first]

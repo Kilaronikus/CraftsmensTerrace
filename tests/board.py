@@ -1064,6 +1064,35 @@ assert(slots[1].name.text=="Зілля Зцілення")
 """)
 print("New board entry rescans a previous catalog miss immediately")
 
+# Receive a newly posted English order without an entry in the Russian catalog.
+poster=guild_client("Poster",dict(catalog=dict(enUS=dict(
+    i929=dict(id=929,title="Healing Potion",icon=123,orderable=True)))))
+ru_setup="""
+function GetLocale() return "ruRU" end
+C_Item={GetItemInfo=function(id)
+    if id==929 and loaded then return itemInfo("Лечебное зелье",929,123) end
+end}
+"""
+reader=guild_client("Reader",setup=ru_setup+"loaded=true")
+late_ru=guild_client("Later",setup=ru_setup)
+poster.execute("create(5)")
+pump([poster,reader,late_ru])
+reader.execute("""
+assert(slots[1].order.itemID==929 and slots[1].order.item=="Healing Potion")
+assert(slots[1].name.text=="Лечебное зелье",slots[1].name.text)
+""")
+late_ru.execute("""
+assert(slots[1].name.text=="Healing Potion")
+loaded=true
+fire(nil,"GET_ITEM_INFO_RECEIVED",929,true)
+step(1); board:OnUpdate()
+assert(slots[1].name.text=="Лечебное зелье")
+assert(slots[1].order.item=="Healing Potion")
+""")
+restored_ru=guild_client("Reader",snapshot(reader.globals().CraftsmensTerraceDB),setup=ru_setup+"loaded=true")
+restored_ru.execute('assert(slots[1].name.text=="Лечебное зелье")')
+print("New and restored cross-locale guild orders, immediate and delayed client names passed")
+
 chief=guild_client("Chief")
 reader=guild_client("Reader")
 chief.execute("""

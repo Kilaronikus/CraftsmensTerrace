@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.6.0** shares new orders and comments automatically over GUILD.
+Version **0.7.0** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B5 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## B5 diagnostics
@@ -13,7 +13,7 @@ burst of 48 fragments per sender and replenishes 12 per second.
 validation or processing errors. **Expired** counts incomplete messages
 discarded after 90 seconds. Use `/cterrace clearlogs` to reset counters and
 `/cterrace sync` to request another sync if orders are missing.
-These limits do not authenticate senders or verify officer privileges.
+Traffic limits and guild priority checks are separate.
 
 ## Install
 
@@ -223,6 +223,14 @@ a purple flag and appear first in each column. They stay separate from
 personal orders even with **Group by Item** enabled. Duplicates start personal.
 This flag sets priority. Personal orders are also visible to guildmates.
 
+Since 0.7.0 the receiver matches the live guild sender and customer GUID
+against the roster. A leader or a rank allowed to speak in officer chat
+qualifies. Short names must be unique. A relayed or reloaded order waits
+for a matching report from its customer in this session. Without confirmation
+or rank data the card remains usable in normal order, with **Guild priority
+not confirmed** on hover. A roster update rechecks the rank. Priority
+does not change quantities, payments, ownership or journal replay.
+
 ## Order rewards
 
 Enter the **Total reward** for the requested quantity in gold, silver and
@@ -298,8 +306,8 @@ for other customers. The wire protocol remains B5.
 old comments and closed orders. New guildmates can recover that history.
 There is no automatic pruning. Relayed authorship depends on trusted clients.
 GUIDs identify customers and crafters. Only imported B2 assignments without a
-GUID use names until the first action. The officer flag is checked
-by the publishing addon.
+GUID use names until the first action. Each client checks display priority
+independently. This does not authenticate the entire journal.
 
 For an offline test, disable **My Orders**. Post 30 Healing Potions and wait
 until the crafter sees the card. Log the customer out. Take 15 and mark them

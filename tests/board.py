@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.6.0','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.7.0','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.6.0','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.7.0','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.6.0'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.7.0'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':5'
 b.cmd('users')
-assert 'Alice-Forever  v0.6.0 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.7.0 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.6.0' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.7.0' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -949,6 +949,63 @@ def pump(clients,ticks=32,drop=None):
                         deliver(other.globals(),msg,g.player)
             g.out=vm.table()
 
+chief=guild_client("Chief")
+reader=guild_client("Reader")
+chief.execute("""
+function IsGuildOfficer() return true end
+buttons["+ New Order"]:OnClick()
+fields[1]:SetText("Healing Potion")
+fields[2]:SetText("30")
+CraftsmensTerraceGuildOrder:SetChecked(true)
+buttons["Create Order"]:OnClick()
+assert(slots[1].flag.visible)
+""")
+roster_ui="""
+rank=2
+swap=false
+function GetNumGuildMembers() return twins and 2 or 1 end
+function GetGuildRosterInfo(i)
+    local name=i==1 and "Chief-Forever" or "Chief-Other"
+    local id=(i==1)~=swap and "Player-123-Chief" or "Player-456-Chief"
+    return name,"Custom",rank,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,id
+end
+C_GuildInfo={GuildControlGetRankFlags=function(i) return {[4]=i==3 and speak==true} end}
+function checkRank(expected)
+    fire(nil,"GUILD_ROSTER_UPDATE")
+    board:OnUpdate()
+    assert(slots[1].order.guild and slots[1].order.qty==30)
+    assert((slots[1].flag and slots[1].flag.visible or false)==expected)
+end
+"""
+pump([chief,reader])
+reader.execute(roster_ui+"""
+checkRank(false)
+speak=true checkRank(true)
+twins=true checkRank(true)
+swap=true checkRank(false)
+swap=false
+twins=false rank=3 checkRank(false)
+rank=0 checkRank(true)
+C_GuildInfo={} rank=2 checkRank(false)
+""")
+late=guild_client("Late")
+late.execute(roster_ui+"speak=true")
+pump([reader,late],100)
+late.execute("checkRank(false)")
+pump([chief,late],400)
+late.execute("checkRank(true)")
+short_reader=guild_client("Short")
+short_reader.globals().step(chief.globals().clock)
+short_reader.execute(roster_ui+"speak=true twins=true")
+def short_sender(src,dst,msg):
+    if src=="Chief" and dst=="Short":
+        short_reader.globals().fire(None,"CHAT_MSG_ADDON","CTerrace01",msg,"GUILD",src)
+        return True
+    return False
+pump([chief,short_reader],400,short_sender)
+short_reader.execute("checkRank(false) twins=false checkRank(true)")
+print("Guild priority follows roster rights, name ambiguity, relay and live confirmation")
+
 notice_ui="""
 notices={}; sounds=0
 function print(s) notices[#notices+1]=s end
@@ -1318,7 +1375,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.6.0","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.7.0","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -1791,8 +1848,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.6.0","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.6.0","0.9.1")+":5","Future")
+deliver(g,"R"+q[1:].replace("0.7.0","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.7.0","0.9.1")+":5","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -1830,7 +1887,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.6.0","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.7.0","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')

@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.6.0"
+local prefix, version = "CTerrace01", "0.7.0"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -1482,6 +1482,48 @@ do
     -- Optional B5 attestations. Only matching, recent observations in this
     -- session count. Persist the date for display, never the trust level.
     local evidence,ttl={},90
+    -- Priority is a local presentation decision. Never rewrite B5 signatures
+    -- or replay results based on the receiving client's roster.
+    local roster,proof=nil,{}
+    function net.invalidateRanks()
+        roster=nil
+        net.rankDirty=true
+    end
+    local function readRanks()
+        local members,short,ranks={},{},{}
+        local flags=C_GuildInfo and C_GuildInfo.GuildControlGetRankFlags
+        for i=1,GetNumGuildMembers() do
+            local name,_,rank,_,_,_,_,_,_,_,_,_,_,_,_,_,id=GetGuildRosterInfo(i)
+            if name and id and type(rank)=="number" and rank>=0 then
+                if ranks[rank]==nil then
+                    local ok,p=pcall(flags,rank+1)
+                    ranks[rank]=rank==0 or (ok and type(p)=="table" and p[4]==true)
+                end
+                local base=name:match("^[^-]+")
+                if short[base]==nil then short[base]=id else short[base]=false end
+                members[id]={name=name,base=base,allowed=ranks[rank]}
+            end
+        end
+        return {members=members,short=short}
+    end
+    function net.priority(o)
+        if not o.guild then return false end
+        if not data or o.sample then return true end
+        if o.members then return net.priority(o.members[1]) end
+        local meta=data.versions[o.root]
+        if not meta or meta.conflict or meta.owner~=o.customer or meta.ownerGUID~=o.customerGUID then return false end
+        if net.owns(o) then return officerAccess() end
+        local seen=proof[o.root]
+        if not seen or seen.edit~=meta.edit then return false end
+        if roster==nil then
+            local ok,list=pcall(readRanks)
+            roster=ok and list or false
+        end
+        local m=roster and roster.members[o.customerGUID]
+        if not m or not m.allowed or m.base~=o.customer then return false end
+        if seen.sender:find("-",1,true) then return m.name==seen.sender end
+        return seen.sender==m.base and roster.short[m.base]==o.customerGUID
+    end
     local function advertise(root,subset)
         local rows,page={"V",now()},0
         local function flush()
@@ -1512,7 +1554,7 @@ do
         end
         flush()
     end
-    local function observe(sender,f)
+    local function observe(sender,f,channelName)
         local at=number(f[2],1,9999999999)
         if at>now()+5 or now()-at>=ttl then return end
         for i=3,#f,2 do
@@ -1525,6 +1567,12 @@ do
                     if at>=(seen.at or 0) then
                         seen.at=at
                         seen.match=f[i+1]==meta.check
+                        local prior=proof[root]
+                        if seen.match and channelName:match("^[^-]+")==meta.owner
+                            and (not prior or prior.sender~=channelName or prior.edit~=meta.edit) then
+                            proof[root]={sender=channelName,edit=meta.edit}
+                            net.rankDirty=true
+                        end
                         seen.witnessed=seen.match
                         if seen.match then data.verified[root]=at end
                     end
@@ -1821,12 +1869,12 @@ do
             table.insert(state.orders,copy(row))
             state.partSerial=math.max(state.partSerial,tonumber(row.id:match("%-P(%d+)$")) or 0)
         end
-        local comments=base.comments
+        local comments,editID=base.comments,base.check
         local changed,applied
         for _,e in ipairs(events) do
             local n,moved
             if e.kind=="EDIT" and e.author==base.author then
-                if edit(state,e) then comments=e.comments n=1 else n=0 end
+                if edit(state,e) then comments=e.comments editID=e.check n=1 else n=0 end
             elseif e.stage then
                 n,moved=applyMove(state,e)
             end
@@ -1859,6 +1907,7 @@ do
             if not wasArchived then archived=archived+1 end
             data.comments[root],data.verified[root],evidence[root]=nil,nil,nil
             data.versions[root]=nil
+            proof[root]=nil
             -- Retain only references to immutable journal entries in RAM.
             -- A genuinely new event can still require a complete replay.
             local ids={}
@@ -1884,7 +1933,7 @@ do
         if seen and seen.witnessed and not conflicts[root] then
             evidence[root]={witnessed=true}
         end
-        data.versions[root]={owner=base.actor,ownerGUID=base.author,conflict=conflicts[root],rev=#history[root],active=active,
+        data.versions[root]={owner=base.actor,ownerGUID=base.author,edit=editID,conflict=conflicts[root],rev=#history[root],active=active,
             check=#history[root].."."..checksum(table.concat(bodies,"\n"))}
         return changed,applied
     end
@@ -1922,6 +1971,9 @@ do
             advertise(e.root)
         else
             local meta=data.versions[e.root]
+            if direct and meta and meta.edit==e.check and e.rows and e.author==meta.ownerGUID then
+                proof[e.root]={sender=direct,edit=e.check}
+            end
             -- Only a live CREATE from its author establishes initial trust.
             -- A repair (R) requires a separate matching customer report.
             if direct and e.kind=="CREATE" and meta and meta.active and meta.rev==1
@@ -1983,6 +2035,7 @@ do
     end
     local function restore()
         evidence={}
+        roster,proof=nil,{}
         data.verified=data.verified or {}
         mismatch,authors,live,archived,bytes,replica,closed={},{},{},0,0,nil,{}
         history,results,claims,repair,sequence={},{},{},nil,0
@@ -2082,13 +2135,13 @@ do
             end
         end
     end
-    local function dispatch(sender,peer,body)
+    local function dispatch(sender,peer,body,channelName)
         local f=split(body)
         local kind=f[1]
         if kind=="J" or kind=="F" or kind=="P" then
             tradePacket(peer,f)
         elseif kind=="V" and #f>=4 and #f%2==0 then
-            observe(peer,f)
+            observe(peer,f,channelName)
         elseif kind=="E" or kind=="R" then
             local e=parse("E"..body:sub(2))
             if kind=="E" then
@@ -2100,7 +2153,7 @@ do
                 repair.missing[id]=nil
                 repair.expires=GetTime()+30
             end
-            append(e,false,kind=="E")
+            append(e,false,kind=="E" and channelName)
             if kind=="R" and not next(repair.missing) then
                 local after=repair.after
                 repair=nil
@@ -2219,8 +2272,8 @@ do
         packets[key]=nil
         p.owner.pending=p.owner.pending-1
     end
-    local function process(name,peer,body)
-        local ok,accepted=pcall(dispatch,name,peer,body)
+    local function process(name,peer,body,channelName)
+        local ok,accepted=pcall(dispatch,name,peer,body,channelName)
         if not ok then
             invalid=invalid+1
             last="Board: invalid packet"
@@ -2241,7 +2294,7 @@ do
             or #chunk>fragmentSize or (i<n and #chunk~=fragmentSize)
             or (i-1)*fragmentSize+#chunk>maxBody then invalid=invalid+1 return end
         -- One-fragment orders do not need a reassembly slot.
-        if n==1 then return process(name,peer,chunk) end
+        if n==1 then return process(name,peer,chunk,sender) end
         local key=sender..":"..peer..":"..id
         local p=packets[key]
         if p and t>=p.expires then
@@ -2261,7 +2314,7 @@ do
         p.count=p.count+1
         if p.count==p.n then
             discard(key,p)
-            process(name,peer,table.concat(p.parts))
+            process(name,peer,table.concat(p.parts),sender)
         end
     end
     local elapsed=0
@@ -3076,7 +3129,7 @@ local function orderDialog(w,data,refresh,examples,request)
         if not editing and not o.sample then duplicate:Show() else duplicate:Hide() end
         updateTiming(now())
         heading:SetText(basketIndex and "Basket Item" or creating and "New Order" or (editing and "Edit Order" or
-            ((o.guild and "Guild " or (o.sample and "Sample " or "")).."#"..displayID(o.id).."   "..B.columns[o.stage])))
+            ((net.priority(o) and "Guild " or (o.sample and "Sample " or "")).."#"..displayID(o.id).."   "..B.columns[o.stage])))
         if creating then info:SetText((net.data and "Shared with guild  •  " or "Local  •  ")..UnitName("player")) end
         priceLabel:SetText(editing and "Total reward" or "Reward")
         if editing then priceValue:Hide() else priceValue:Show() end
@@ -3335,6 +3388,7 @@ local function groupRows(col,changed)
     local byKey,ordered={},{}
     for _,o in ipairs(col.items) do
         local scope=o.guild and ("guild:"..(o.guildName or "")..":") or "personal:"
+        if o.guild and not net.priority(o) then scope="unconfirmed:"..scope end
         local key=(o.sample and "demo:" or "local:")..scope..itemKey(o)
         local g=byKey[key]
         if not g then
@@ -4455,7 +4509,8 @@ local function createBoard()
         local o = card.order
         if not o then return end
         GameTooltip:SetText(o.item.."  ×"..o.qty)
-        if o.guild then GameTooltip:AddLine("Guild Order",.85,.55,1) end
+        if net.priority(o) then GameTooltip:AddLine("Guild Order",.85,.55,1)
+        elseif o.guild then GameTooltip:AddLine("Guild priority not confirmed",1,.7,.3) end
         if o.members then
             GameTooltip:AddLine("Click to "..(o.expanded and "collapse" or "expand").." this group.")
             if (o.reward or 0)>0 then GameTooltip:AddDoubleLine("Total reward",money(o.reward)) end
@@ -4567,7 +4622,7 @@ local function createBoard()
         for j,c in ipairs(col.slots) do
             local o = col.items[col.offset+j]
             c.order = o
-            if o and o.guild then
+            if o and net.priority(o) then
                 if not c.flag then c.flag=guildFlag(c) end
                 c.flag:Show()
                 c.edge:SetColorTexture(1,.73,.18,1)
@@ -4772,7 +4827,7 @@ local function createBoard()
             summarize(totals,o)
             local col=columns[o.stage]
             if col and (not data.mine or net.owns(o) or net.assigned(o)) then
-                table.insert(o.guild and col.items or personal[col],o)
+                table.insert(net.priority(o) and col.items or personal[col],o)
             end
         end
         for _,o in ipairs(data.orders) do include(o) end
@@ -4813,6 +4868,7 @@ local function createBoard()
     button(w,width-141,508,118,B.debug,function() w:Hide() show() end)
     w:SetScript("OnUpdate",function()
         local stamp=now()
+        if net.rankDirty and not dragging then net.rankDirty=nil refresh() end
         if lastTick~=stamp then tick(stamp) end
     end)
     w:SetScript("OnShow",function() alerts.clear() fit() tick() end)
@@ -4984,6 +5040,7 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         registerPrefix()
         frame:RegisterEvent("PLAYER_LOGIN")
         frame:RegisterEvent("PLAYER_GUILD_UPDATE")
+        frame:RegisterEvent("GUILD_ROSTER_UPDATE")
         frame:RegisterEvent("PLAYER_LOGOUT")
         for _,e in ipairs({"TRADE_SKILL_SHOW","TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED",
             "TRADE_SKILL_CLOSE","BANKFRAME_OPENED","GET_ITEM_INFO_RECEIVED","SPELL_DATA_LOAD_RESULT",
@@ -5004,9 +5061,14 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
     elseif event=="TRADE_SKILL_CLOSE" or event=="CRAFT_CLOSE" then scanRound=scanRound+1
     elseif event=="TRADE_SKILL_SHOW" or event=="TRADE_SKILL_LIST_UPDATE" or event=="TRADE_SKILL_DATA_SOURCE_CHANGED" then
         queueRecipes()
+    elseif event=="GUILD_ROSTER_UPDATE" then
+        net.invalidateRanks()
     elseif event=="PLAYER_LOGIN" or event=="PLAYER_GUILD_UPDATE" then
         guildChanged()
         net.activate()
+        net.invalidateRanks()
+        local request=C_GuildInfo and C_GuildInfo.GuildRoster or GuildRoster
+        if request and IsInGuild() then pcall(request) end
         if event=="PLAYER_LOGIN" then setupMinimap() scanBags(false) reviewCatalog() end
     elseif event == "PLAYER_LOGOUT" then report()
     elseif event=="CHAT_MSG_ADDON" and first==prefix and channel=="GUILD" then

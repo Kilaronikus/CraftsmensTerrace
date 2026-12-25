@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.9.1a | Forever 16001
+Craftsmen's Terrace 0.9.3 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Gear tab: select Automatic, English, Ukrainian or Russian, then /reload.
@@ -10,6 +10,10 @@ disabled. Matching Orders watches your In Progress items and enchants.
 My Professions uses your scanned professions. Open each profession first.
 Customer updates default to chat and a minimap highlight. Sound is optional.
 Hover for the last alert. Open Orders to clear it. Test Notification is local.
+Enable Achievement-style banner in Delivery for five-second in-game alerts.
+Choose My Professions for new work and toggle claims and ready items separately.
+Combat pauses all order alert channels. Up to 12 pending notices are checked
+again 1.5 seconds after combat. Reloading clears this queue.
 Journal repairs and demo cards do not trigger alerts.
 Drag the title, scroll each column with the wheel, hover to see related parts.
 New Order and Edit use a progressive slider from 1 to 200. Type an exact
@@ -121,6 +125,8 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.9.3 - Optional achievement-style banners and combat deferral.
+
 Changelog 0.9.1a - Refresh tooltips and highlights when board rows change.
 Improve B6 roster checks, large transfers and conflicting history recovery.
 Keep rejected drafts and unpublished basket rows. Fix History date labels.

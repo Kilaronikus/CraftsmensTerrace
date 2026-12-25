@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.9.1a"
+local prefix, version = "CTerrace01", "0.9.3"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -276,6 +276,11 @@ Split order: use Duplicate to change the item or guild flag.|Створіть к
 Your share only   •   Excluded: %d ready, %d pending, %d incomplete recipes|Лише ваша частка   •   Пропущено готових %d, в очікуванні %d, неповних рецептів %d|Только ваша доля   •   Пропущено готовых %d, в ожидании %d, неполных рецептов %d
 Apply with /reload|Застосуйте через /reload|Примените через /reload
 Test notification|Тестове сповіщення|Тестовое уведомление
+Achievement-style banner|Банер у стилі досягнень|Баннер в стиле достижений
+Alerts wait until combat ends.|Сповіщення зачекають до кінця бою.|Уведомления появятся после боя.
+New work available|Нове замовлення|Новый заказ
+Your order was taken|Ваше замовлення взято в роботу|Ваш заказ взят в работу
+Your order is ready|Ваше замовлення готове|Ваш заказ готов
 requested|замовляє|заказывает
 added|додає|добавляет
 released|повертає|возвращает
@@ -1666,7 +1671,7 @@ end
 
 -- Preferences belong to the character, never to a replicated order.
 local alerts={defaults={mode="off",TAKE=true,RELEASE=true,READY=true,extra=true,
-    chat=true,sound=false,glow=true,known=false}}
+    chat=true,sound=false,glow=true,known=false,banner=false},pending={}}
 function alerts.options()
     local id=UnitGUID("player")
     db.notifications=db.notifications or {}
@@ -1681,7 +1686,7 @@ function alerts.clear()
     alerts.nextSound=nil
     if minimapButton then minimapButton.alert:Hide() end
 end
-function alerts.send(p,message,test)
+function alerts.deliver(p,message,test)
     if p.chat then say(message) end
     if p.sound and PlaySound and (test or GetTime()>=(alerts.nextSound or 0)) then
         alerts.nextSound=GetTime()+2
@@ -1734,10 +1739,142 @@ function alerts.matches(p,o)
         end
     end
 end
+-- A single non-interactive frame, independent of the board and the chat log.
+function alerts.makeBanner()
+    local f=CreateFrame("Frame","CraftsmensTerraceBanner",UIParent,BackdropTemplateMixin and "BackdropTemplate")
+    f:SetFrameStrata("DIALOG")
+    f:EnableMouse(false)
+    f:SetSize(370,76)
+    f:SetPoint("BOTTOM",UIParent,"BOTTOM",0,UIParent:GetHeight()*.24)
+    fill(f,.048,.029,.011,.97,6)
+    parchment(f,7,.30)
+    if f.SetBackdrop then
+        f:SetBackdrop({edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=22})
+        f:SetBackdropBorderColor(1,.78,.36,1)
+    end
+    strip(f,12,8,346,1,.82,.55,.16,"ARTWORK")
+    strip(f,12,67,346,1,.55,.32,.09,"ARTWORK")
+    local halo=f:CreateTexture(nil,"ARTWORK")
+    halo:SetTexture("Interface\\Cooldown\\star4")
+    halo:SetBlendMode("ADD")
+    halo:SetVertexColor(1,.64,.14,.65)
+    halo:SetSize(106,106)
+    halo:SetPoint("CENTER",f,"LEFT",39,0)
+    f.icon=inventorySlot(f,18,17,42)
+    f.title=textAt(f,"GameFontNormal",70,13,282,"CENTER")
+    f.item=textAt(f,"GameFontHighlight",70,31,282,"CENTER")
+    f.detail=textAt(f,"GameFontNormalSmall",70,49,282,"CENTER")
+    f:Hide()
+    return f
+end
+function alerts.busy()
+    return alerts.combat or (UnitAffectingCombat and UnitAffectingCombat("player"))
+        or (InCombatLockdown and InCombatLockdown())
+end
+function alerts.reset()
+    alerts.pending={}
+    alerts.active=nil
+    alerts.resume=nil
+    if alerts.frame then alerts.frame:Hide() end
+end
+function alerts.pause()
+    if alerts.active then
+        alerts.frame:Hide()
+        alerts.active=nil
+    end
+    alerts.resume=GetTime()+1.5
+end
+-- Validate deferred notices against live rows. Each movement mints a new
+-- token, so a released, completed or rolled-back part cannot trigger a toast.
+function alerts.current(a,p)
+    if a.test then return a.item,5 end
+    local data=net.data
+    local meta=data and data.versions[a.root]
+    if not meta or not meta.active or meta.conflict then return end
+    local work=a.kind=="CREATE" or a.kind=="EDIT"
+    if work then
+        if p.mode=="off" or meta.edit~=a.check or (a.kind=="EDIT" and not p.extra) then return end
+    elseif not p[a.kind] then return end
+    local item,n=nil,0
+    for _,o in ipairs(data.orders) do
+        if o.root==a.root then
+            if work or a.kind=="RELEASE" then
+                if o.stage==1 then item,n=o,n+o.qty end
+            elseif o.stage==(a.kind=="TAKE" and 2 or 3) and o.crafterGUID==a.author
+                and o.token and o.token:sub(1,#a.token)==a.token then
+                item,n=o,n+o.qty
+            end
+        end
+    end
+    if item and (not work or alerts.matches(p,item)) then return item,n end
+end
+function alerts.message(a,item,n)
+    if a.test then return T("Test notification").."  •  "..loc.display(item).." ×5" end
+    local suffix="  (#G"..a.root:match("(%d+)$")..")"
+    local work=a.kind=="CREATE" or a.kind=="EDIT"
+    local verb=({CREATE="requested",EDIT="added",TAKE="took",RELEASE="released",READY="marked ready:"})[a.kind]
+    local qty=(work or a.kind=="RELEASE") and a.amount or n
+    return a.actor.." "..T(verb).." "..loc.display(item).." ×"..qty..
+        (work and "  •  "..T("Open:").." "..n or "")..suffix
+end
+function alerts.step(t)
+    if not alerts.active and not alerts.pending[1] then return end
+    if alerts.busy() then alerts.pause() return end
+    if alerts.resume and t<alerts.resume then return end
+    local p=alerts.options()
+    if alerts.active then
+        local age=t-alerts.started
+        if p.banner and age<5 then
+            alerts.frame:SetAlpha(math.min(1,age/.25,(5-age)/.55))
+            return
+        end
+        alerts.frame:Hide()
+        alerts.active=nil
+    end
+    while alerts.pending[1] do
+        local a=table.remove(alerts.pending,1)
+        local item,n=alerts.current(a,p)
+        if item then
+            if not a.delivered then
+                alerts.deliver(p,alerts.message(a,item,n),a.test)
+                alerts.resume=t+.5
+            end
+            if a.banner and p.banner then
+                local f=alerts.frame or alerts.makeBanner()
+                alerts.frame,alerts.active,alerts.started=f,a,t
+                f.icon:SetTexture(orderIcon(item))
+                f.title:SetText(T(a.test and "Test notification" or a.kind=="TAKE" and "Your order was taken"
+                    or a.kind=="READY" and "Your order is ready" or "New work available"))
+                f.item:SetText(loc.display(item).." ×"..n)
+                f.detail:SetText(a.test and "Craftsmen's Terrace" or a.actor.."   •   #G"..a.root:match("(%d+)$"))
+                f:SetAlpha(.05)
+                f:Show()
+            end
+            return
+        end
+    end
+end
+function alerts.send(p,e,item,amount,n)
+    local test=not e
+    local t=GetTime()
+    local waiting=alerts.busy() or (alerts.resume and t<alerts.resume)
+    local banner=p.banner and (test or e.kind~="RELEASE")
+    if not banner and not p.chat and not p.glow and not p.sound then return end
+    local a={test=test,amount=amount,banner=banner,delivered=not waiting}
+    if test then a.item=item
+    else
+        a.root,a.actor,a.author,a.kind,a.token,a.check=e.root,e.actor,e.author,e.kind,e.id..".",e.check
+    end
+    if not waiting then alerts.deliver(p,alerts.message(a,item,n),test) end
+    if not waiting and not banner then return end
+    local q=alerts.pending
+    if #q>=12 then table.remove(q,1) end
+    q[#q+1]=a
+    alerts.step(t)
+end
 function alerts.live(e,meta,applied)
     local p=alerts.options()
     local kind=e.kind
-    local suffix="  (#G"..e.root:match("(%d+)$")..")"
     if kind=="CREATE" or kind=="EDIT" then
         if p.mode=="off" or meta.ownerGUID~=e.author or #e.rows~=1 then return end
         local o=e.rows[1]
@@ -1748,15 +1885,13 @@ function alerts.live(e,meta,applied)
             if part.root==e.root and part.stage==1 then available=available+part.qty end
         end
         if available>0 then
-            alerts.send(p,e.actor..(kind=="EDIT" and " "..T("added").." " or " "..T("requested").." ")..loc.display(o).." ×"..delta..
-                "  •  "..T("Open:").." "..available..suffix)
+            alerts.send(p,e,o,delta,available)
         end
     elseif meta.ownerGUID==UnitGUID("player") and p[kind] then
-        local verb=({TAKE=" "..T("took").." ",RELEASE=" "..T("released").." ",READY=" "..T("marked ready:").." "})[kind]
-        if not verb then return end
+        if kind~="TAKE" and kind~="RELEASE" and kind~="READY" then return end
         for _,o in ipairs(net.data.orders) do
             if o.root==e.root then
-                alerts.send(p,e.actor..verb..loc.display(o).." ×"..applied..suffix)
+                alerts.send(p,e,o,applied,applied)
                 return
             end
         end
@@ -3113,6 +3248,7 @@ do
             board=nil
         end
         alerts.clear()
+        alerts.reset()
         scope,data,net.data,net.refresh=id,nil,nil,nil
         book.waitingSpells={}
         queue,packets,cooldown={},{},{}
@@ -3228,6 +3364,7 @@ do
         elapsed=0
         if not db then return end
         local t=GetTime()
+        alerts.step(t)
         loc.step(t)
         if net.paintDue and t>=net.paintDue then
             net.paintDue=nil
@@ -5500,6 +5637,11 @@ function alerts.settings(w)
         checks[key]=check(x,y,label,function(c)
             p[key]=not not c:GetChecked()
             if key=="glow" and not p.glow then alerts.clear() end
+            if key=="banner" and not p.banner then
+                if alerts.frame then alerts.frame:Hide() end
+                alerts.active=nil
+                for _,a in ipairs(alerts.pending) do a.banner=false end
+            end
             paint()
         end)
     end
@@ -5529,11 +5671,13 @@ function alerts.settings(w)
     option(426,84,"TAKE",T("A crafter takes my order"))
     option(426,116,"RELEASE",T("A crafter releases my order"))
     option(426,148,"READY",T("My order is ready"))
-    heading(419,208,T("Delivery"))
-    option(426,252,"chat",T("Chat message"))
+    heading(419,184,T("Delivery"))
+    option(426,222,"banner",T("Achievement-style banner"))
+    option(426,254,"chat",T("Chat message"))
     option(426,286,"sound",T("Sound effect"))
-    option(426,320,"glow",T("Highlight the minimap button"))
-    textAt(page,"GameFontHighlightSmall",428,364,365):SetText(T("Open Orders to clear the highlight."))
+    option(426,318,"glow",T("Highlight the minimap button"))
+    textAt(page,"GameFontHighlightSmall",428,349,365):SetText(T("Open Orders to clear the highlight."))
+    textAt(page,"GameFontHighlightSmall",428,366,365):SetText(T("Alerts wait until combat ends."))
     local choices={"auto","enUS","ukUA","ruRU"}
     local labels={auto=T("Automatic"),enUS="English",ukUA="Українська",ruRU="Русский"}
     local choice=1
@@ -5553,7 +5697,7 @@ function alerts.settings(w)
     strip(page,13,426,789,1,.54,.37,.15)
     local status=textAt(page,"GameFontHighlightSmall",22,448,575)
     button(page,636,440,155,T("Test Notification"),function()
-        alerts.send(p,T("Test notification").."  •  "..loc.display({item="Healing Potion",itemID=929}).." ×5",true)
+        alerts.send(p,nil,{item="Healing Potion",itemID=929})
     end)
     paint=function()
         seen=book.change
@@ -6292,11 +6436,19 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
         frame:RegisterEvent("PLAYER_GUILD_UPDATE")
         frame:RegisterEvent("GUILD_ROSTER_UPDATE")
         frame:RegisterEvent("PLAYER_LOGOUT")
+        frame:RegisterEvent("PLAYER_REGEN_DISABLED")
+        frame:RegisterEvent("PLAYER_REGEN_ENABLED")
         for _,e in ipairs({"TRADE_SKILL_SHOW","TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED",
             "TRADE_SKILL_CLOSE","BANKFRAME_OPENED","GET_ITEM_INFO_RECEIVED","SPELL_DATA_LOAD_RESULT",
             "CRAFT_SHOW","CRAFT_UPDATE","CRAFT_CLOSE","BAG_UPDATE_DELAYED"}) do
             pcall(frame.RegisterEvent,frame,e)
         end
+    elseif event=="PLAYER_REGEN_DISABLED" then
+        alerts.combat=true
+        alerts.pause()
+    elseif event=="PLAYER_REGEN_ENABLED" then
+        alerts.combat=false
+        alerts.resume=GetTime()+1.5
     elseif event=="BAG_UPDATE_DELAYED" then
         if board and board.workshop then board.workshop.dirty=true end
     elseif event=="BANKFRAME_OPENED" then scanBags(true)

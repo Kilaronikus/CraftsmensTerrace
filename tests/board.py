@@ -98,15 +98,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.1a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.3','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.1a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.3','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.9.1a'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.9.3'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +117,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':6'
 b.cmd('users')
-assert 'Alice-Forever  v0.9.1a (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.9.3 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +129,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.9.1a' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.9.3' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -1335,6 +1335,55 @@ for m in helper.globals().out.values(): deliver(quiet.globals(),m,"Helper")
 quiet.execute('assert(slots[13].order.qty==4 and countNotice("Helper marked ready")==0)')
 print("Muted customer action and late direct event update the board silently passed")
 
+# Exercise real settings and live B6 delivery, including partial work during combat.
+customer,maker=[guild_client(s) for s in ("Raider","Maker")]
+customer.execute(notice_ui+minimap_ui+"""
+function UnitAffectingCombat(unit) assert(unit=="player"); return fighting end
+function InCombatLockdown() return locked end
+board.sideTabs.Settings:OnClick()
+assert(not CraftsmensTerraceDB.notifications[UnitGUID()].banner)
+chooseOption("Achievement-style banner",true)
+chooseOption("Sound effect",true)
+buttons["Test Notification"]:OnClick()
+toast=CraftsmensTerraceBanner
+assert(toast.visible and toast.item.text=="Healing Potion ×5" and sounds==1)
+fire(nil,"PLAYER_REGEN_DISABLED")
+assert(not toast.visible)
+board.sideTabs.Orders:OnClick()
+create(8); cmd("")
+""")
+pair=[customer,maker]
+pump(pair)
+maker.execute('act(1,"Take Order",5)')
+pump(pair)
+maker.execute('act(7,"Mark as Ready",5)')
+pump(pair)
+customer.execute("""
+assert(sounds==1 and countNotice("Maker")==0 and not mini.alert.visible and not toast.visible)
+fighting=true; fire(nil,"PLAYER_REGEN_ENABLED"); step(3)
+assert(sounds==1 and not toast.visible)
+fighting=false; locked=true; step(3)
+assert(sounds==1 and not toast.visible)
+locked=false; step(1); assert(not toast.visible)
+step(1)
+assert(toast.visible and toast.title.text=="Your order is ready" and toast.item.text=="Healing Potion ×5")
+assert(sounds==2 and mini.alert.visible and countNotice("Maker")==1 and countNotice("took")==0)
+step(6); assert(not toast.visible)
+""")
+maker.execute('act(1,"Take Order",3)')
+pump(pair,12)
+customer.execute("""
+assert(toast.visible and toast.title.text=="Your order was taken" and toast.item.text=="Healing Potion ×3")
+cmd(""); board.sideTabs.Settings:OnClick()
+chooseOption("Achievement-style banner",false)
+assert(not toast.visible)
+chooseOption("Chat message",false); chooseOption("Sound effect",false)
+chooseOption("Highlight the minimap button",false)
+buttons["Test Notification"]:OnClick()
+assert(not toast.visible and sounds==3 and countNotice("Test notification")==1 and not mini.alert.visible)
+""")
+print("Achievement banner, combat events, lockdown, outdated take, ready, partial and mute passed")
+
 basket_ui="""
 function myBasket()
     local _,b=next(CraftsmensTerraceDB.baskets)
@@ -1614,7 +1663,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.9.1a","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.9.3","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -2087,8 +2136,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.9.1a","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.9.1a","0.9.2")+":6","Future")
+deliver(g,"R"+q[1:].replace("0.9.3","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.9.3","0.9.4")+":6","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -2126,7 +2175,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.9.1a","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.9.3","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -2463,6 +2512,38 @@ late.execute('assert(directory().name=="Alchemist" and directory().recipes[123].
 print("Local schematic, guild snapshot, offline relay, craftsmen view and order creation passed")
 
 # Reuse a real scan and repeat live packets, including name-only starter orders.
+watcher=guild_client("Alchemist",snapshot(book_owner.globals().CraftsmensTerraceDB))
+buyer,other_maker=guild_client("Buyer"),guild_client("OtherMaker")
+group=[watcher,buyer,other_maker]
+watcher.execute(notice_ui+"""
+board.sideTabs.Settings:OnClick()
+chooseOption("My Professions",true)
+chooseOption("Achievement-style banner",true)
+chooseOption("Alchemy",true)
+cmd("")
+fire(nil,"PLAYER_REGEN_DISABLED")
+""")
+buyer.execute("create(10)")
+pump(group)
+other_maker.execute('act(1,"Take Order",6)')
+pump(group)
+watcher.execute("""
+assert(not CraftsmensTerraceBanner and countNotice("Buyer")==0)
+fire(nil,"PLAYER_REGEN_ENABLED"); step(2)
+assert(CraftsmensTerraceBanner.item.text=="Healing Potion ×4")
+assert(countNotice("Open: 4")==1)
+fire(nil,"PLAYER_REGEN_DISABLED")
+""")
+buyer.execute("create(2)")
+pump(group)
+other_maker.execute('act(1,"Take Order",6)')
+pump(group)
+watcher.execute("""
+fire(nil,"PLAYER_REGEN_ENABLED"); step(2)
+assert(not CraftsmensTerraceBanner.visible and countNotice("Buyer")==1)
+""")
+print("Combat backlog reports the remaining quantity and skips fully claimed work")
+
 alch=guild_client("Alchemist",snapshot(book_owner.globals().CraftsmensTerraceDB))
 origin=guild_client("Sender")
 pump([origin,alch],0)
@@ -2471,6 +2552,7 @@ board.sideTabs.Settings:OnClick()
 chooseOption("My Professions",true)
 chooseOption("Known recipes only",true)
 chooseOption("Alchemy",true)
+chooseOption("Achievement-style banner",true)
 cmd("")
 """)
 origin.execute('create(8); settle()')
@@ -2478,6 +2560,11 @@ packets=[m for m in origin.globals().out.values() if m.startswith("B6:")]
 for _ in range(2):
     for m in packets: deliver(alch.globals(),m,"Sender")
 alch.execute('assert(countNotice("Sender requested Healing Potion ×8")==1)')
+alch.execute("""
+local f=CraftsmensTerraceBanner
+assert(f.visible and f.title.text=="New work available" and f.item.text=="Healing Potion ×8")
+step(6); assert(not f.visible)
+""")
 def top_up():
     origin.execute("out={}; create(2); settle()")
     alch.execute("settle()")

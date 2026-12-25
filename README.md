@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.9.1a** shares new orders and comments automatically over GUILD.
+Version **0.9.3** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B6 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Language
@@ -110,6 +110,18 @@ Unavailable items and amounts over 9999 are excluded from batch ordering.
 Open **Settings** (the gear on the right). Preferences are saved separately
 for each character. **Test Notification** previews the selected delivery
 methods locally. It never posts an order.
+
+Enable **Achievement-style banner** under Delivery for a five-second,
+click-through notice. Select **My Professions** for relevant new work.
+Use the two customer checkboxes for claims and ready items independently.
+Ready means the crafter marked that quantity ready for pickup. Releases
+use the other channels only. Banners are off by default.
+
+Combat hides the active banner and delays new order alerts across all
+delivery methods. After 1.5 seconds out of combat the addon rechecks the
+latest 12 queued notices against the board and your filters. Claimed work
+shows only its remaining open quantity. Closed and superseded parts are
+skipped. The queue is local to this session and guild.
 
 - **Disabled** is the default for new work. Customer updates are independent.
 - **Matching Orders** watches items and direct enchants you already have

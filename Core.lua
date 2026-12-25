@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.9.5"
+local prefix, version = "CTerrace01", "0.9.5a"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -377,17 +377,17 @@ local function incoming(list)
     return count
 end
 local function networkStatus()
-    if not registered then return T("Prefix error") end
+    if not registered then return T("Prefix error"),"DND" end
     if not IsInGuild() then return T("No guild") end
-    if failed then return T("Send failed") end
-    if token then return T("Checking...") end
+    if failed then return T("Send failed"),"DND" end
+    if token then return T("Checking..."),"Away" end
     if net.data and replies>0 then
         local compatible=0
         for sender in pairs(peers) do if protocols[sender]=="6" then compatible=compatible+1 end end
-        return T("B6 Compatible:").." "..compatible.."/"..replies
+        return T("B6 Compatible:").." "..compatible.."/"..replies,compatible>0 and "Online" or "Away"
     end
-    if replies>0 then return T("Replies:").." "..replies end
-    if incoming()>0 then return T("Incoming only") end
+    if replies>0 then return T("Replies:").." "..replies,"Away" end
+    if incoming()>0 then return T("Incoming only"),"Away" end
     return started and T("No replies") or T("Idle")
 end
 local function officerAccess()
@@ -1257,7 +1257,6 @@ function loc.start()
     local auto=GetLocale()=="ruRU" and "ruRU" or loaded and "ukUA" or "enUS"
     loc.mode=({enUS="enUS",ukUA="ukUA",ruRU="ruRU"})[db.language] or auto
     loc.dictionary()
-    B.preview=T("Local orders").."  |  "..T("Guild")..": "
     for k,v in pairs(B) do
         if type(v)=="string" then B[k]=T(v) end
     end
@@ -4820,6 +4819,7 @@ end
 local function guildFlag(card)
     local flag=CreateFrame("Frame",nil,card)
     flag:SetSize(22,27)
+    flag:SetScale(.8)
     flag:SetPoint("TOPLEFT",card,"TOPLEFT",5,-5)
     flag:EnableMouse(false)
     -- Feather the five edges independently, including the two sides of the notch.
@@ -6128,7 +6128,38 @@ local function createBoard()
     w.section=textAt(title,"GameFontNormal",49,12,180)
     book.chrome(title,"ARTWORK","DialogFrame\\UI-DialogBox-Header",width/2-204,-6,380,72)
     textAt(title,"GameFontNormalLarge",width/2-132,10,236,"CENTER"):SetText(L.title)
-    local network=textAt(w,"GameFontHighlightSmall",348,514,298,"CENTER")
+    local network=CreateFrame("Frame",nil,w)
+    w.connection=network
+    network:SetSize(28,28)
+    network:SetPoint("TOPLEFT",width-222,-506)
+    network:EnableMouse(true)
+    local light=book.chrome(network,"ARTWORK","FriendsFrame\\StatusIcon-Offline",4,4,20,20)
+    local function statusTip()
+        GameTooltip:SetText(net.data and T("Guild orders") or T("Local orders"))
+        GameTooltip:AddLine(network.detail or networkStatus(),1,.84,.4)
+        GameTooltip:Show()
+    end
+    network:SetScript("OnEnter",function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        statusTip()
+    end)
+    local function leaveStatus(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    network:SetScript("OnLeave",leaveStatus)
+    network:SetScript("OnHide",leaveStatus)
+    function network:update()
+        local detail,state=networkStatus()
+        state=state or "Offline"
+        if state~=self.state then
+            self.state=state
+            light:SetTexture("Interface\\FriendsFrame\\StatusIcon-"..state)
+        end
+        if detail~=self.detail then
+            self.detail=detail
+            if GameTooltip:IsOwned(self) then statusTip() end
+        end
+    end
     textAt(title,"GameFontHighlightSmall",width-180,13,111,"RIGHT"):SetText(version)
     local close = CreateFrame("Button",nil,w,"UIPanelCloseButton")
     close:SetPoint("TOPRIGHT",-9,-9)
@@ -6236,7 +6267,7 @@ local function createBoard()
     }
     local lastTick
     local function tick(stamp)
-        network:SetText((net.data and T("Guild orders").."  |  " or B.preview)..networkStatus())
+        network:update()
         stamp=stamp or now()
         lastTick=stamp
         if mask and mask:IsShown() then updateTiming(stamp) end
@@ -6346,10 +6377,26 @@ local function createBoard()
         fill(p,.35,.27,.16,1)
         fill(p,.045,.037,.031,1,1,"BORDER")
         parchment(p,2,.20)
+        -- Additive blending drops the dark icon backgrounds. Cards cover the art.
+        local marks={"INV_Scroll_03","Trade_BlackSmithing","INV_Misc_TreasureChest01"}
+        local mark=book.chrome(p,"BORDER","Icons\\"..marks[i],68,268,128,128)
+        mark:SetDrawLayer("BORDER",2)
+        mark:SetTexCoord(.10,.90,.10,.90)
+        mark:SetBlendMode("ADD")
+        mark:SetVertexColor(.94,.70,.38,.095)
+        -- Last four eighths of a Classic edge texture are the four corner caps.
+        for n=0,3 do
+            local cap=book.chrome(p,"OVERLAY","DialogFrame\\UI-DialogBox-Border",
+                n%2==0 and -3 or 254,n<2 and -3 or 427,14,14)
+            cap:SetTexCoord((4+n)/8,(5+n)/8,0,1)
+            cap:SetVertexColor(1,.81,.51,.95)
+        end
         strip(p,2,2,261,32,.105,.068,.036,"ARTWORK")
         local bar=book.chrome(p,"ARTWORK","QuestFrame\\UI-QuestTitleHighlight",2,2,261,32)
         bar:SetVertexColor(.88,.62,.29,.52)
-        strip(p,2,34,261,1,.54,.37,.15,"ARTWORK")
+        strip(p,2,33,261,1,.65,.46,.19,"ARTWORK")
+        strip(p,2,34,261,2,.12,.07,.03,"ARTWORK")
+        strip(p,2,36,261,1,.38,.25,.10,"ARTWORK")
         local badges={"INV_Misc_Note_01","INV_Hammer_20","INV_Misc_Bag_10"}
         inventorySlot(p,9,8,20):SetTexture("Interface\\Icons\\"..badges[i])
         local col = {index=i,offset=0,items={},slots={},frame=p,expanded={}}
@@ -6377,16 +6424,20 @@ local function createBoard()
             c:SetSize(255,60)
             c.edge = fill(c,.3,.28,.25,1)
             strip(c,2,2,251,56,.072,.055,.039)
-            local label=book.chrome(c,"BORDER","QuestFrame\\UI-QuestItemNameFrame",34,1,220,58)
-            label:SetTexCoord(0,1,0,.64)
-            label:SetVertexColor(1,.91,.72,.83)
+            -- Use the inner area only. The stock quest frame has asymmetric padding.
+            strip(c,52,3,200,54,.25,.18,.095)
+            strip(c,53,4,198,52,.093,.068,.045)
+            local label=book.chrome(c,"BORDER","QuestFrame\\UI-QuestItemNameFrame",53,4,198,52)
+            label:SetTexCoord(.15,.86,.23,.58)
+            label:SetVertexColor(1,.91,.72,.66)
+            strip(c,54,19,196,1,.27,.19,.095,"ARTWORK")
             c.icon=inventorySlot(c,8,11,38)
             c.glow=book.chrome(c,"ARTWORK","Buttons\\UI-Listbox-Highlight2",2,2,251,56)
             c.glow:SetDrawLayer("ARTWORK",2)
             c.glow:SetBlendMode("ADD")
             c.glow:SetVertexColor(1,.73,.24,.33)
             c.glow:Hide()
-            c.name = textAt(c,"GameFontNormal",58,4,190)
+            c.name = textAt(c,"GameFontNormal",58,5,190)
             c.scroll=c:CreateTexture(nil,"OVERLAY")
             c.scroll:SetTexture("Interface\\Icons\\INV_Scroll_03")
             c.scroll:SetPoint("TOPRIGHT",-5,-3)
@@ -6395,10 +6446,10 @@ local function createBoard()
             c.coin:SetWordWrap(false)
             c.coin:SetJustifyH("RIGHT")
             c.qty = textAt(c,"NumberFontNormal",3,34,44,"RIGHT")
-            c.people = textAt(c,"GameFontHighlightSmall",58,23,190)
-            c.tag = textAt(c,"GameFontNormalSmall",58,44,87)
-            c.clock = textAt(c,"GameFontHighlightSmall",147,33,101,"RIGHT")
-            c.phase = textAt(c,"GameFontNormalSmall",147,45,101,"RIGHT")
+            c.people = textAt(c,"GameFontHighlightSmall",58,21,188)
+            c.tag = textAt(c,"GameFontNormalSmall",58,42,87)
+            c.clock = textAt(c,"GameFontHighlightSmall",147,32,99,"RIGHT")
+            c.phase = textAt(c,"GameFontNormalSmall",147,43,99,"RIGHT")
             c:EnableMouse(true)
             c:EnableMouseWheel(true)
             c:SetScript("OnMouseWheel",scroll)

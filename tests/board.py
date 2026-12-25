@@ -105,15 +105,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.5','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.5a','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.5','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.5a','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.9.5'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.9.5a'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -124,7 +124,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':6'
 b.cmd('users')
-assert 'Alice-Forever  v0.9.5 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.9.5a (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -136,7 +136,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.9.5' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.9.5a' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -452,6 +452,9 @@ w.execute('buttons["Show Samples"]:OnClick()')
 w.execute("""
 assert(slots[1].qty.text=="500" and slots[1].tag.text=="Open" and slots[2].tag.text=="Open")
 assert(slots[1].clock.text=="01:24:15" and slots[8].clock.text=="1d 01:20:34")
+for _,label in ipairs({slots[8].clock,slots[8].phase}) do
+    assert(label.px+label.width<=246 and -label.py+12<=56)
+end
 assert(not slots[19])
 stamp=stamp+1; board:OnUpdate(1)
 assert(slots[1].clock.text=="01:24:16")
@@ -834,6 +837,7 @@ create(12,true); create(3,false); create(6,true)
 assert(#data.orders==2 and slots[1].order.guild and slots[1].order.qty==18 and slots[2].order.qty==3)
 local function flagged(i) return slots[i].flag and slots[i].flag.visible end
 assert(flagged(1) and not flagged(2) and slots[1].edge.color[2]==.73)
+assert(slots[1].flag.scale==.8)
 local art,glows,up,down,spread=0,0,false,false,0
 for _,t in ipairs(elements) do
     if t.parent==slots[1].flag then
@@ -1683,7 +1687,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.9.5","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.9.5a","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -2156,11 +2160,20 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.9.5","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.9.5","0.9.6")+":6","Future")
+deliver(g,"R"+q[1:].replace("0.9.5a","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.9.5a","0.9.6")+":6","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
-print("Explicit board compatibility independent of release label passed")
+vm.execute("""
+cmd("")
+local lamp=CraftsmensTerraceBoard.connection
+local line
+function GameTooltip:AddLine(value) line=value end
+lamp:OnEnter()
+assert(lamp.state=="Online" and line:find("Compatible: 1/2"))
+lamp:OnLeave()
+""")
+print("Explicit board compatibility and status tooltip passed")
 
 # Isolated replicas contribute different changes during the same login.
 owners=[guild_client("Owner"+str(i)) for i in range(4)]
@@ -2195,7 +2208,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.9.5","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.9.5a","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')

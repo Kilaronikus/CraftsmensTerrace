@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.9.3 | Forever 16001
+Craftsmen's Terrace 0.9.4 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Gear tab: select Automatic, English, Ukrainian or Russian, then /reload.
@@ -125,6 +125,11 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.9.4 - Open Diagnostics and wait for Integrity, then press Ctrl+C.
+Local checks compare cards with event replay. Back up SavedVariables if the
+report says REVIEW. Reopen Diagnostics if an update interrupted the check.
+Rapid new orders from one player can share one alert summary.
+
 Changelog 0.9.3 - Optional achievement-style banners and combat deferral.
 
 Changelog 0.9.1a - Refresh tooltips and highlights when board rows change.

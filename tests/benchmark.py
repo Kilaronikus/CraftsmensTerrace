@@ -61,9 +61,9 @@ sample={}
 for i=1,2500 do sample[i]={root=tostring(i),finished=100000-i} end
 function prepare()
     local dir=TestBook.directory()
-    for i=1,100 do
+    for i=1,250 do
         local t={at=i,recipes={}}
-        for j=1,200 do t.recipes[j]={output=j,low=1,high=1,materials={[929]=1}} end
+        for j=1,200 do t.recipes[j]={output=(i-1)*200+j,low=1,high=1,materials={[929]=1}} end
         dir[tostring(i)]=t
     end
     TestBook.change=TestBook.change+1
@@ -73,7 +73,9 @@ prepare()
 print("History 2500 root collection, ms:",measure(hist,"local roots=TestNet.historySource(ledger()); assert(#roots==2500)"))
 print("History 2500 final sort, ms:",measure(hist,"local a={unpack(sample)}; table.sort(a,function(x,y) if x.finished==y.finished then return x.root<y.root end return x.finished>y.finished end)"))
 print("History 2500 per search, ms:",measure(hist,'h.search:SetText("potion"); h.search:OnTextChanged()'))
-print("20 recipe lookups across 20000 recipes, ms:",measure(hist,"for i=1,20 do assert(TestBook.recipePlan(i)) end"))
+hist.execute("collectgarbage('collect'); local before=collectgarbage('count'); assert(TestBook.recipePlan(1)); collectgarbage('collect'); indexKB=collectgarbage('count')-before")
+print("Recipe index KiB:", round(hist.globals().indexKB))
+print("20 recipe lookups across 50000 recipes, ms:",measure(hist,"for i=1,20 do assert(TestBook.recipePlan(i)) end"))
 print("Cold recipe index plus 20 lookups, ms:",measure(hist,"TestBook.planIndex=nil; for i=1,20 do assert(TestBook.recipePlan(i)) end"))
 hist.execute("""
 local plan=TestBook.recipePlan(1)
@@ -83,6 +85,11 @@ local dir=TestBook.directory()
 dir.new={at=999,recipes={[1]={output=1,low=2,high=2,materials={}}}}
 TestBook.change=TestBook.change+1
 assert(TestBook.recipePlan(1).low==2)
+dir.alt={at=2000,recipes={[99001]={output=1,low=3,high=3,materials={}}}}
+dir.alt2={at=2001,recipes={[99001]={output=1,low=4,high=4,materials={}}}}
+TestBook.change=TestBook.change+1
+assert(TestBook.recipePlan(1).low==2 and TestBook.recipePlan(1,nil,99001).low==4)
+assert(TestBook.recipePlan(1,nil,99999).low==2)
 guild="Other"; fire(nil,"PLAYER_GUILD_UPDATE")
 assert(not TestBook.recipePlan(1))
 """)

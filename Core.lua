@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.9.3"
+local prefix, version = "CTerrace01", "0.9.4"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -278,6 +278,7 @@ Apply with /reload|Застосуйте через /reload|Примените ч
 Test notification|Тестове сповіщення|Тестовое уведомление
 Achievement-style banner|Банер у стилі досягнень|Баннер в стиле достижений
 Alerts wait until combat ends.|Сповіщення зачекають до кінця бою.|Уведомления появятся после боя.
+New orders from %s: %d|Нові замовлення від %s: %d|Новые заказы от %s: %d
 New work available|Нове замовлення|Новый заказ
 Your order was taken|Ваше замовлення взято в роботу|Ваш заказ взят в работу
 Your order is ready|Ваше замовлення готове|Ваш заказ готов
@@ -418,7 +419,7 @@ local function catalogReport()
     return "Catalog = "..available.."   Learned = "..countKeys(db.learnedRecipes[guid])..
         "   Scan = "..(scanStatus or "idle")
 end
-local function report()
+local function report(check)
     local v,b,d,i = GetBuildInfo()
     local _,role=officerAccess()
     local rows = {L.title.." "..version, v.." / "..b.." / "..d.." / TOC "..i,
@@ -437,13 +438,14 @@ local function report()
         catalogReport(),
         "SavedVariables = "..storage.."   Loads = "..db.loads,
         "Local test = "..tostring(db.test or "none").."   Persistence = "..persistence, last}
+    if check then rows[#rows+1]=check end
     db.report = table.concat(rows,"\n")
     return db.report
 end
 local function show()
     if not panel then
         panel = CreateFrame("Frame",nil,UIParent)
-        panel:SetSize(620,474)
+        panel:SetSize(700,516)
         panel:SetPoint("CENTER")
         panel:SetFrameStrata("DIALOG")
         panel:EnableMouse(true)
@@ -456,22 +458,40 @@ local function show()
             f:SetText(s)
         end
         label(-16,L.copy)
-        label(-444,L.hint)
+        label(-486,L.hint)
         local close = CreateFrame("Button",nil,panel,"UIPanelCloseButton")
         close:SetPoint("TOPRIGHT")
         close:SetScript("OnClick",function() panel:Hide() end)
         box = CreateFrame("EditBox",nil,panel)
         box:SetMultiLine(true)
-        box:SetFontObject(ChatFontNormal)
-        box:SetSize(576,384)
+        box:SetFontObject(GameFontHighlightSmall)
+        box:SetSize(656,428)
         box:SetPoint("TOPLEFT",22,-44)
         box:SetAutoFocus(false)
         box:SetScript("OnEscapePressed",function() panel:Hide() end)
     end
     panel:Show()
-    box:SetText(report())
-    box:SetFocus()
-    box:HighlightText()
+    local function display(check)
+        box:SetText(report(check))
+        box:SetFocus()
+        box:HighlightText()
+    end
+    panel:SetScript("OnUpdate",nil)
+    if not net.data then display() return end
+    local scan=net.inspect()
+    local function advance()
+        local ok,result=pcall(scan)
+        if not ok or result then
+            panel:SetScript("OnUpdate",nil)
+            display(ok and result or "Integrity = INCOMPLETE (unreadable data)")
+            return true
+        end
+    end
+    if not advance() then
+        display("Integrity = checking...")
+        panel:SetScript("OnUpdate",advance)
+        panel:SetScript("OnHide",function() panel:SetScript("OnUpdate",nil) end)
+    end
 end
 local function resetNetwork()
     generation = generation+1
@@ -738,6 +758,40 @@ local function commentsFor(data,o)
     if o and not o.sample then return data.comments[o.root] end
 end
 -- Keep stage 5 for compatibility with previously archived records.
+-- Preserve unexpected SavedVariables instead of silently replacing them.
+function net.quarantine(path,value)
+    if type(db.recovery)~="table" then
+        db.recovery=db.recovery~=nil and {{path="recovery",value=db.recovery}} or {}
+    end
+    db.recovery[#db.recovery+1]={path=path,value=value}
+end
+function net.ensure(parent,key,path)
+    local value=parent[key]
+    if type(value)~="table" then
+        if value~=nil then net.quarantine(path or key,value) end
+        parent[key]={}
+    end
+    return parent[key]
+end
+function net.normalizeBoard(data,key)
+    for _,k in ipairs({"orders","comments","versions","verified"}) do net.ensure(data,k,key.."/"..k) end
+    if data.journal~=nil and type(data.journal)~="table" and next(data.orders) then
+        net.quarantine(key.."/unverified cache",{orders=data.orders,comments=data.comments,versions=data.versions})
+    end
+    for _,k in ipairs({"invalid","held","journal"}) do
+        if data[k]~=nil then net.ensure(data,k,key.."/"..k) end
+    end
+    local n=data.serial
+    if type(n)~="number" or n<0 or n%1~=0 or n>999999999 then
+        if n~=nil then net.quarantine(key.."/serial",n) end
+        data.serial=0
+        for _,row in pairs(data.orders) do
+            if type(row)=="table" then
+                data.serial=math.max(data.serial,tonumber(tostring(row.id):match("^L(%d+)$")) or 0)
+            end
+        end
+    end
+end
 local function migrateBoards(boards)
     for _,data in pairs(boards or {}) do
         data.comments=data.comments or {}
@@ -953,8 +1007,7 @@ end
 function book.directory()
     local key=net.data and net.tag or ("local:"..tostring(UnitGUID("player")))
     db.directories=db.directories or {}
-    db.directories[key]=db.directories[key] or {}
-    return db.directories[key]
+    return net.ensure(db.directories,key,"directory/"..key)
 end
 -- A snapshot can survive logout even if its local spell data did not load.
 -- Resolve missing names without modifying the snapshot or its B6 hash.
@@ -1675,10 +1728,9 @@ local alerts={defaults={mode="off",TAKE=true,RELEASE=true,READY=true,extra=true,
 function alerts.options()
     local id=UnitGUID("player")
     db.notifications=db.notifications or {}
-    local p=db.notifications[id] or {}
-    db.notifications[id]=p
+    local p=net.ensure(db.notifications,id,"notifications/"..id)
     for k,v in pairs(alerts.defaults) do if p[k]==nil then p[k]=v end end
-    p.excluded=p.excluded or {}
+    net.ensure(p,"excluded","notification filters")
     return p
 end
 function alerts.clear()
@@ -1773,6 +1825,7 @@ function alerts.busy()
 end
 function alerts.reset()
     alerts.pending={}
+    alerts.burst=nil
     alerts.active=nil
     alerts.resume=nil
     if alerts.frame then alerts.frame:Hide() end
@@ -1832,21 +1885,36 @@ function alerts.step(t)
         alerts.active=nil
     end
     while alerts.pending[1] do
+        if alerts.pending[1].after and alerts.pending[1].after>t then return end
         local a=table.remove(alerts.pending,1)
         local item,n=alerts.current(a,p)
         if item then
+            -- Keep the first live notice immediate. Summarise the following
+            -- burst only after checking which orders are still available.
+            local summary
+            if a.work and not a.delivered then
+                local count=1
+                for i=#alerts.pending,1,-1 do
+                    local other=alerts.pending[i]
+                    if other.work and other.actor==a.actor and not other.delivered then
+                        table.remove(alerts.pending,i)
+                        if alerts.current(other,p) then count=count+1 end
+                    end
+                end
+                if count>1 then summary=T("New orders from %s: %d"):format(a.actor,count) end
+            end
             if not a.delivered then
-                alerts.deliver(p,alerts.message(a,item,n),a.test)
+                alerts.deliver(p,summary or alerts.message(a,item,n),a.test)
                 alerts.resume=t+.5
             end
             if a.banner and p.banner then
                 local f=alerts.frame or alerts.makeBanner()
                 alerts.frame,alerts.active,alerts.started=f,a,t
-                f.icon:SetTexture(orderIcon(item))
+                f.icon:SetTexture(summary and emblem or orderIcon(item))
                 f.title:SetText(T(a.test and "Test notification" or a.kind=="TAKE" and "Your order was taken"
                     or a.kind=="READY" and "Your order is ready" or "New work available"))
-                f.item:SetText(loc.display(item).." ×"..n)
-                f.detail:SetText(a.test and "Craftsmen's Terrace" or a.actor.."   •   #G"..a.root:match("(%d+)$"))
+                f.item:SetText(summary or loc.display(item).." ×"..n)
+                f.detail:SetText((a.test or summary) and "Craftsmen's Terrace" or a.actor.."   •   #G"..a.root:match("(%d+)$"))
                 f:SetAlpha(.05)
                 f:Show()
             end
@@ -1860,7 +1928,21 @@ function alerts.send(p,e,item,amount,n)
     local waiting=alerts.busy() or (alerts.resume and t<alerts.resume)
     local banner=p.banner and (test or e.kind~="RELEASE")
     if not banner and not p.chat and not p.glow and not p.sound then return end
-    local a={test=test,amount=amount,banner=banner,delivered=not waiting}
+    local work=e and (e.kind=="CREATE" or e.kind=="EDIT")
+    local after
+    if work then
+        if alerts.burst and alerts.burst.actor==e.actor and alerts.burst.untilTime>t then
+            waiting=true
+            after=math.min(t+1.5,alerts.burst.start+6)
+            for _,notice in ipairs(alerts.pending) do
+                if notice.after and notice.actor==e.actor then notice.after=after end
+            end
+            alerts.burst.untilTime=after
+        else
+            alerts.burst={start=t,actor=e.actor,untilTime=t+1.5}
+        end
+    end
+    local a={test=test,amount=amount,banner=banner,delivered=not waiting,work=work,after=after}
     if test then a.item=item
     else
         a.root,a.actor,a.author,a.kind,a.token,a.check=e.root,e.actor,e.author,e.kind,e.id..".",e.check
@@ -1868,8 +1950,18 @@ function alerts.send(p,e,item,amount,n)
     if not waiting then alerts.deliver(p,alerts.message(a,item,n),test) end
     if not waiting and not banner then return end
     local q=alerts.pending
-    if #q>=12 then table.remove(q,1) end
-    q[#q+1]=a
+    if #q>=12 then
+        local drop
+        for i,v in ipairs(q) do if v.work then drop=i break end end
+        if work and not drop then return end
+        table.remove(q,drop or 1)
+    end
+    if work then q[#q+1]=a
+    else
+        local i=1
+        while q[i] and not q[i].work do i=i+1 end
+        table.insert(q,i,a)
+    end
     alerts.step(t)
 end
 function alerts.live(e,meta,applied)
@@ -1958,6 +2050,7 @@ do
     local limited,invalid,expired=0,0,0
     function net.clearStats()
         limited,invalid,expired=0,0,0
+        usage.refused=0
     end
     function net.stats()
         if not data then return "Journal unavailable" end
@@ -2706,6 +2799,7 @@ do
             usage.orphans=usage.orphans-usage.unbased[root]
             usage.unbased[root]=nil
         end
+        usage.revision=(usage.revision or 0)+1
         keys,replica=nil,nil
         return true
     end
@@ -2816,6 +2910,90 @@ do
             check=#history[root].."."..checksum(table.concat(bodies,"\n"))}
         return changed,applied
     end
+    -- Diagnostics only. Work in slices and abort if the ledger changes between
+    -- frames. A replay uses detached rows and never publishes or seals anything.
+    function net.inspect()
+        local source,revision=data,usage.revision
+        local actual,roots={},{}
+        local pos,cursor,phase=1,nil,1
+        local processed,archiveBytes,damaged,balances,checked=0,0,0,0,0
+        local function rowsFor(root)
+            local list=actual[root]
+            if not list then list={} actual[root]=list end
+            return list
+        end
+        local function compare(root,events)
+            local copyList={}
+            for i,e in ipairs(events) do
+                if source.journal[e.check]~=e.body then damaged=damaged+1 end
+                copyList[i]=e
+            end
+            local expected=replay(root,nil,false,copyList)
+            local list=actual[root]
+            actual[root]=nil
+            if not expected then return list~=nil end
+            checked=checked+1
+            if not list or not source.versions[root] then return true end
+            for _,o in ipairs(expected) do
+                local a=list[o.id]
+                if not a or a.qty~=o.qty or a.stage~=o.stage or (a.reward or 0)~=(o.reward or 0)
+                    or a.token~=o.token or a.crafterGUID~=o.crafterGUID or itemKey(a)~=itemKey(o) then return true end
+                list[o.id]=nil
+            end
+            return next(list)~=nil
+        end
+        return function()
+            if data~=source or revision~=usage.revision then
+                return "Integrity = interrupted (board changed). Reopen Diagnostics."
+            end
+            local budget=96
+            while budget>0 do
+                budget=budget-1
+                if phase==1 then
+                    local o=source.orders[pos]
+                    if o then
+                        local list=rowsFor(o.root)
+                        if list[o.id] then balances=balances+1 end
+                        list[o.id]=o
+                        pos=pos+1
+                    else phase=2 end
+                elseif phase==2 then
+                    local events
+                    cursor,events=next(history,cursor)
+                    if cursor then
+                        if compare(cursor,events) then balances=balances+1 end
+                        budget=budget-#events
+                    else phase=3 end
+                elseif phase==3 then
+                    local ids
+                    cursor,ids=next(closed,cursor)
+                    if cursor then
+                        for _,id in ipairs(type(ids)=="table" and ids or {ids}) do
+                            local body=source.journal[id]
+                            if body then archiveBytes=archiveBytes+#body else damaged=damaged+1 end
+                            budget=budget-1
+                        end
+                    else phase=4 end
+                else
+                    local body
+                    cursor,body=next(source.journal,cursor)
+                    if not cursor then phase=5 break end
+                    processed=processed+1
+                    if type(body)~="string" or checksum(body)~=cursor then damaged=damaged+1 end
+                    if type(body)=="string" then budget=budget-math.floor(#body/256) end
+                end
+            end
+            if phase~=5 then return end
+            balances=balances+countKeys(actual)
+            if processed~=usage.events then damaged=damaged+1 end
+            local saved=countKeys(source.invalid)+countKeys(db.recovery)
+            local issues=balances+damaged+saved+usage.orphans+net.conflicts+countKeys(source.held)
+            local age=usage.match and math.max(0,math.floor(GetTime()-usage.match)).."s ago" or "none this session"
+            local sync=repair and repair.expires>=GetTime() and "repairing" or #waiting>0 and "queued" or "idle"
+            return string.format("Integrity = %s   Active roots = %d   Balance mismatches = %d\nJournal errors = %d   Quarantined = %d   Archived bodies = %.1f KiB\nSync = %s   Last matching peer inventory = %s",
+                issues==0 and "OK" or "REVIEW",checked,balances,damaged,saved,archiveBytes/1024,sync,age)
+        end
+    end
     -- Only History requests these snapshots. Never retain derived rows in the DB.
     function net.historySource(store)
         local roots,localRows={},{}
@@ -2914,6 +3092,7 @@ do
             local prev=authors[e.actor]
             authors[e.actor]=(prev==nil or prev==e.author) and e.author or false
         end
+        usage.revision=(usage.revision or 0)+1
         keys,replica=nil,nil
         list=history[e.root] or {}
         if closed[e.root] and not history[e.root] then
@@ -3046,8 +3225,9 @@ do
             data.journal={}
             data.legacy={orders=data.orders,comments=data.comments,versions=data.versions}
             for root,meta in pairs(data.versions) do
-                if meta.owner==me and meta.active then
-                    record(root,"CREATE",snapshot(root),true)
+                if type(meta)=="table" and meta.owner==me and meta.active then
+                    local ok,_,stored=pcall(function() return record(root,"CREATE",snapshot(root),true) end)
+                    if not ok or not stored then net.quarantine("legacy migration",root) end
                 end
             end
         else
@@ -3061,7 +3241,7 @@ do
                 else
                     data.invalid=data.invalid or {}
                     data.invalid[#data.invalid+1]=body
-                    say("Unreadable event saved separately. Check guild sync.")
+                    if #data.invalid==1 then say("Unreadable event saved separately. Check guild sync.") end
                 end
             end
             data.journal={}
@@ -3174,6 +3354,7 @@ do
             local count=number(f[2],0,99999999)
             if count==#keys and digest==f[3] then
                 replica={peer=peer,expires=GetTime()+ttl}
+                if bound then usage.match=GetTime() end
             elseif replica and replica.peer==peer then replica=nil end
             if count>0 and digest~=f[3] and #waiting<100 then
                 local known=repair and repair.peer==peer and repair.expires>=GetTime()
@@ -3269,8 +3450,8 @@ do
                 end
             end
         end
-        data=db.guildBoards[key] or {orders={},comments={},serial=0,versions={}}
-        db.guildBoards[key]=data
+        data=net.ensure(db.guildBoards,key)
+        net.normalizeBoard(data,key)
         net.data=data
         net.tag=tag(scope)
         nextCheck=GetTime()+60+math.random(0,10)
@@ -3783,27 +3964,38 @@ function book.recipePlan(item,spell,preferred)
     local index=book.planIndex
     if not index or index.directory~=directory or index.version~=book.change then
         -- Store only the latest source per recipe, never a mutable supply plan.
-        index={directory=directory,version=book.change}
+        -- Most outputs have one recipe. Allocate a per-output map only for
+        -- alternative recipes, keeping the lowest ID as the default.
+        index={directory=directory,version=book.change,ids={},sources={},alternatives={}}
         for _,t in pairs(directory) do
             for id,r in pairs(t.recipes) do
                 local k=r.output==0 and -id or r.output
-                local choices=index[k]
-                if not choices then choices={} index[k]=choices end
-                if not choices[id] or choices[id].at<t.at then choices[id]=t end
+                local first=index.ids[k]
+                if not first or first==id then
+                    if not first or index.sources[k].at<t.at then
+                        index.ids[k],index.sources[k]=id,t
+                    end
+                else
+                    local other=index.alternatives[k]
+                    if not other then other={} index.alternatives[k]=other end
+                    if id<first then
+                        other[first]=index.sources[k]
+                        index.ids[k],index.sources[k]=id,t
+                    elseif not other[id] or other[id].at<t.at then
+                        other[id]=t
+                    end
+                end
             end
         end
         book.planIndex=index
     end
-    local choices=index[item or -spell]
-    if not choices then return end
-    local id=preferred
-    if not id or not choices[id] then
-        id=nil
-        for candidate in pairs(choices) do
-            if not id or candidate<id then id=candidate end
-        end
-    end
-    local r=choices[id].recipes[id]
+    local key=item or -spell
+    local id=index.ids[key]
+    if not id then return end
+    local source=index.sources[key]
+    local other=index.alternatives[key]
+    if preferred and other and other[preferred] then id,source=preferred,other[preferred] end
+    local r=source.recipes[id]
     local best={mode="Negotiable",id=id,low=r.low,high=math.max(r.low,r.high),partial=r.partial,rows={}}
     if spell then best.low,best.high=1,1 end
     for mat,count in pairs(r.materials) do
@@ -4009,8 +4201,10 @@ end
 function book.basket(data)
     local key=UnitGUID("player").."/"..(data==net.data and net.tag or "local")
     db.baskets=db.baskets or {}
-    db.baskets[key]=db.baskets[key] or {rows={},templates={}}
-    return db.baskets[key]
+    local basket=net.ensure(db.baskets,key)
+    net.ensure(basket,"rows",key.."/basket")
+    net.ensure(basket,"templates",key.."/templates")
+    return basket
 end
 local function orderDialog(w,data,refresh,examples,request)
     local mask = CreateFrame("Frame",nil,w)
@@ -6409,18 +6603,43 @@ frame:SetScript("OnEvent",function(_,event,first,msg,channel,sender)
     if event == "ADDON_LOADED" then
         if first ~= addon or db then return end
         storage = "loaded"
+        local previous=CraftsmensTerraceDB
         if type(CraftsmensTerraceDB) ~= "table" then
             storage = CraftsmensTerraceDB == nil and "new" or "invalid, reset"
             CraftsmensTerraceDB = {}
         end
         db = CraftsmensTerraceDB
-        db.catalog=db.catalog or {}
-        db.learnedRecipes=db.learnedRecipes or {}
-        catalog=db.catalog[GetLocale()] or {}
-        db.catalog[GetLocale()]=catalog
+        if previous~=nil and previous~=db then net.quarantine("SavedVariables",previous) end
+        for _,key in ipairs({"catalog","learnedRecipes","localBoards","guildBoards","directories",
+                             "notifications","baskets"}) do net.ensure(db,key) end
+        for name,directory in pairs(db.directories) do
+            if type(directory)=="table" then
+                for key,t in pairs(directory) do
+                    if type(t)~="table" or type(t.recipes)~="table" then
+                        net.quarantine("directory/"..tostring(name).."/"..tostring(key),t)
+                        directory[key]=nil
+                    end
+                end
+            end
+        end
+        for key in pairs(db.localBoards) do
+            local localBoard=net.ensure(db.localBoards,key)
+            net.normalizeBoard(localBoard,key)
+            for i=#localBoard.orders,1,-1 do
+                local o=localBoard.orders[i]
+                if type(o)~="table" or type(o.stage)~="number" or type(o.qty)~="number"
+                    or not o.id or not o.item then
+                    net.quarantine("local order/"..key,table.remove(localBoard.orders,i))
+                end
+            end
+        end
+        catalog=net.ensure(db.catalog,GetLocale())
         -- Previous versions only tagged recipe outputs and enchants.
-        for _,entry in pairs(catalog) do
-            if entry.profession then
+        for key,entry in pairs(catalog) do
+            if type(entry)~="table" then
+                net.quarantine("catalog/"..tostring(key),entry)
+                catalog[key]=nil
+            elseif entry.profession then
                 addProfession(entry,"createdBy",entry.profession)
                 entry.profession=nil
             end

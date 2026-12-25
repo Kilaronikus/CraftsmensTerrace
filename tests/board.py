@@ -6,13 +6,20 @@ def run(r,check,expected,enum=True,old=None):
     vm=LuaRuntime()
     vm.execute("""
     SlashCmdList={}; events={}; name="CraftsmensTerrace"
-    function CreateFrame()
-      return setmetatable({
+    function CreateFrame(kind,key,parent)
+      local f=setmetatable({
         RegisterEvent=function(_,e) events[e]=true end,
-        SetScript=function(_,e,f) if e=="OnEvent" then fire=f elseif e=="OnUpdate" then networkTick=f end end,
+        SetScript=function(self,e,fn)
+          self[e]=fn
+          if self==networkFrame then
+            if e=="OnEvent" then fire=fn elseif e=="OnUpdate" then networkTick=fn end
+          end
+        end,
         CreateTexture=CreateFrame, CreateFontString=CreateFrame,
         SetText=function(_,s) report=s end
       },{__index=function() return function() end end})
+      if not networkFrame then networkFrame=f elseif kind=="Frame" then diagnostics=f end
+      return f
     end
     function GetBuildInfo() return '1.60.1','71542','date',16001 end
     function GetLocale() return 'enUS' end
@@ -98,15 +105,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.3','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.4','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.3','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.4','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.9.3'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.9.4'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -117,7 +124,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':6'
 b.cmd('users')
-assert 'Alice-Forever  v0.9.3 (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.9.4 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -129,7 +136,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.9.3' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.9.4' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -1663,7 +1670,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.9.3","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.9.4","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -2136,8 +2143,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.9.3","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.9.3","0.9.4")+":6","Future")
+deliver(g,"R"+q[1:].replace("0.9.4","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.9.4","0.9.5")+":6","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -2175,7 +2182,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.9.3","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.9.4","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -2392,28 +2399,47 @@ assert(n==1)
 """)
 print("History: full and compact records, repeat, filters, partial completion and hidden markers passed")
 
-def volume():
+def volume(active=500, closed=2500):
+    total=active+closed
     rows=[]
-    for i in range(1,3001):
+    for i in range(1,total+1):
         rows.append(old_order(10,i).replace("777~1~","777~"+str(i)+"~"))
-        if i<=2500:
-            rows.append(f"E~Player-123-Daelus-777~{3000+i}~Player-123-Daelus.99900.{i}~Daelus~99901~0~CANCEL~10~id%3A929%3AP~base~10")
+        if i<=closed:
+            rows.append(f"E~Player-123-Daelus-777~{total+i}~Player-123-Daelus.99900.{i}~Daelus~99901~0~CANCEL~10~id%3A929%3AP~base~10")
+    from time import perf_counter
+    start=perf_counter()
     test=legacy_journal("Listener",rows)
+    elapsed=perf_counter()-start
+    test.execute("collectgarbage('collect')")
+    print(f"Fixture creation + load: {elapsed:.2f}s, Lua VM incl. mocks: {round(test.globals().collectgarbage('count'))} KiB")
     g=test.globals()
-    test.execute('assert(#ledger().orders==500 and not ledger().invalid); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Archived = 2500"))')
-    assert len(list(g.ledger().journal.keys()))==5500
+    g.expected=active; g.archivedCount=closed
+    test.execute('assert(#ledger().orders==expected and not ledger().invalid); fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Archived = "..archivedCount))')
+    assert len(list(g.ledger().journal.keys()))==total+closed
+    # Run the actual Diagnostics button through every incremental slice.
+    test.execute("""
+    buttons["Diagnostics"]:OnClick()
+    assert(report:find("checking"))
+    for i=1,4000 do
+        local nextSlice=rawget(diagnostics,"OnUpdate")
+        if not nextSlice then break end
+        nextSlice()
+    end
+    assert(report:find("Integrity = OK") and report:find("Active roots = "..expected),report)
+    """)
     size=len(json.dumps(snapshot(g.ledger()),separators=(',',':')).encode())
     archived_owner=legacy_journal("Daelus",rows)
+    archived_owner.globals().expected=active
     archived_owner.globals().step(8*day)
-    archived_owner.execute('assert(#ledger().orders==500 and not ledger().invalid)')
+    archived_owner.execute('assert(#ledger().orders==expected and not ledger().invalid)')
     packed=journal(archived_owner)
-    assert len(packed)==3000 and sum(v.startswith("Z~") for v in packed.values())==2500
+    assert len(packed)==total and sum(v.startswith("Z~") for v in packed.values())==closed
     packed_size=len(json.dumps(snapshot(archived_owner.globals().ledger()),separators=(',',':')).encode())
     assert packed_size<size
     archived_owner.execute("""
     board.sideTabs.History:OnClick()
     local h=board.history
-    for i=1,100 do h:OnUpdate() end
+    for i=1,600 do h:OnUpdate() end
     assert(not h.loading)
     local first,n=nil,0
     for _,e in ipairs(elements) do
@@ -2426,12 +2452,12 @@ def volume():
     board.sideTabs.Orders:OnClick()
     assert(not first.entry)
     """)
-    print(f"B6 volume: {size} to {packed_size} JSON bytes with 500 active orders")
+    print(f"B6 volume: {size} to {packed_size} JSON bytes with {active} active orders")
     # Sample seconds (50, 110] so a manifest scheduled at exactly 60s
     # isn't discarded together with the initial sync. Jitter is 0..10s.
     test.execute("for i=1,200 do step(.25) end; out={}; for i=1,240 do step(.25) end")
     assert len(g.out)==1 and ":M~" in g.out[1]
-    print(f"3000 orders, 5500 events, 2500 archived, {size} JSON bytes, one {len(g.out[1])}-byte periodic packet passed")
+    print(f"{total} orders, {total+closed} events, {closed} archived, {size} JSON bytes, one {len(g.out[1])}-byte periodic packet passed")
 
 
 # Catalog uses item data supplied by the receiving game, not remote names.
@@ -2993,25 +3019,25 @@ viewer.execute(item_api+'assert(directory().recipes[150].materials[2450]==1)')
 producer.execute('fire(nil,"TRADE_SKILL_SHOW"); for i=1,9 do timer() end; step(.25); assert(#out==0)')
 print("200-recipe atomic snapshot, live order priority, persistence and no duplicate scan traffic passed")
 
-def stress():
-    clients=[guild_client("User"+str(i),closed=i>20) for i in range(100)]
+def stress(size=100, claims=20, missing=10):
+    clients=[guild_client("User"+str(i),closed=i>claims) for i in range(size)]
     clients[0].execute("create(100)")
     pump(clients,50)
     for vm in clients:
         vm.execute('assert(#ledger().orders==1 and ledger().orders[1].qty==100)')
-    for vm in clients[1:21]:
+    for vm in clients[1:claims+1]:
         vm.execute('act(1,"Take Order",10)')
     # Ten listeners miss every claim, and must recover via the periodic check.
-    pump(clients,48,lambda src,dst,msg: int(dst[4:])>=90)
-    for vm in clients[90:]:
+    pump(clients,48,lambda src,dst,msg: int(dst[4:])>=size-missing)
+    for vm in clients[size-missing:]:
         vm.execute('assert(#ledger().orders==1)')
     pump(clients,630)
     expected=snapshot(clients[0].globals().ledger().journal)
-    assert len(expected)==21
+    assert len(expected)==claims+1
     for vm in clients:
         assert snapshot(vm.globals().ledger().journal)==expected
         vm.execute('local total=0; for _,o in ipairs(ledger().orders) do assert(o.stage==2); total=total+o.qty end; assert(total==100 and #ledger().orders==10)')
-    print("100 clients, 20 concurrent claims, 10 disconnected listeners, 100 units and identical journals passed")
+    print(f"{size} clients, {claims} concurrent claims, {missing} disconnected listeners, 100 units and identical journals passed")
 
 def audit():
     global code
@@ -3254,20 +3280,27 @@ def audit():
     import sys
     if "--mixed-b6" in sys.argv:
         import subprocess
-        original=subprocess.check_output(["git","show","25215cddeb3e3d9d0a04a4245acf6b76f02ecd07:Core.lua"]).decode("utf8")
         fixed=code
         try:
-            for i in range(3):
-                party=[]
-                for pos,n in enumerate(("Owner","Worker","Watcher")):
-                    code=original if pos==i else fixed
-                    party.append(guild_client(n))
-                interruptions(party)
-                print("0.9.1 mixed client passed",i)
+            for version,ref in (("0.9.1","25215cddeb3e3d9d0a04a4245acf6b76f02ecd07"),
+                                ("0.9.3","b6e4e8f814ae058809cb8a8b546ae62f573566f8")):
+                original=subprocess.check_output(["git","show",ref+":Core.lua"]).decode("utf8")
+                for i in range(3):
+                    party=[]
+                    for pos,n in enumerate(("Owner","Worker","Watcher")):
+                        code=original if pos==i else fixed
+                        party.append(guild_client(n))
+                    interruptions(party)
+                    print(version,"mixed client passed",i)
         finally:
             code=fixed
 
 if __name__=="__main__":
     audit()
-    volume()
-    stress()
+    import sys
+    if "--scale" in sys.argv:
+        volume(1000,10000)
+        stress(250,50,25)
+    else:
+        volume()
+        stress()

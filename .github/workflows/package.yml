@@ -19,6 +19,7 @@ jobs:
           python-version: '3.12'
       - run: 'python -m pip install --only-binary=:all: lupa==2.9'
       - run: python tests/board.py
+      - run: python tests/stability.py
       - run: python tests/benchmark.py
   package:
     needs: regression

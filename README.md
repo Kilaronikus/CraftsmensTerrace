@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.9.3** shares new orders and comments automatically over GUILD.
+Version **0.9.4** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B6 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Language
@@ -141,6 +141,28 @@ limited to one cue per two seconds. A claim can still be provisional.
 Only fresh, accepted changes sent directly by another player trigger alerts.
 Reloads, duplicates, sample orders and journal repairs stay silent. Check
 the board for changes made while offline.
+
+When several new orders arrive quickly from one customer, the first
+alert is immediate outside combat. Further pending orders from that
+customer can share a single summary. Personal updates have priority.
+
+## Checking the board
+
+Click **Diagnostics** or run `/cterrace debug`. On a large board wait for
+the integrity check to finish, then press Ctrl+C to copy the selected report.
+The check compares active cards with a local replay and verifies journal
+keys. It does not change orders or contact other players.
+
+- **OK** means the local checks passed. A matching peer inventory describes
+  one past comparison with one roster-matched player.
+- **REVIEW** means the report found a discrepancy, conflict, orphan or
+  preserved record needing attention. Keep a backup of SavedVariables.
+  If events are missing, try `/cterrace sync` with a replica online.
+- **interrupted** means the board changed during the check. Reopen Diagnostics.
+  **INCOMPLETE** means the check could not finish. Preserve the save for review.
+
+Journal and archived sizes count payload bytes only. The archive is part
+of the journal. Neither figure measures Lua memory or total save file size.
 
 ## Direct enchants
 

@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.9.4a | Forever 16001
+Craftsmen's Terrace 0.9.5 | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Gear tab: select Automatic, English, Ukrainian or Russian, then /reload.
@@ -81,7 +81,7 @@ Open orders can be edited or cancelled. Release returns an order to Open.
 Confirm Receipt on Ready archives the received quantity.
 Previously completed orders are archived automatically. Duplicate is available
 on active cards. History shows fully closed orders, newest first.
-Orders are saved by character. Show Samples adds interactive [Demo] cards.
+Orders are saved by character. Settings > Show Samples adds interactive [Demo] cards.
 Drag them between adjacent columns just like local orders. Demo changes reset
 on /reload, and do not create saved orders.
 Guild mode shares all new orders and comments, including personal orders.
@@ -125,6 +125,8 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.9.5 - Classic order board. Samples and Diagnostics moved to Settings.
+
 Changelog 0.9.4a - Diagnostics spreads catalog scans and large orders across frames.
 Keep the window open until Integrity finishes. Closing it stops the scan.
 

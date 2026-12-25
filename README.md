@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.9.4a** shares new orders and comments automatically over GUILD.
+Version **0.9.5** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B6 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Language
@@ -148,7 +148,7 @@ customer can share a single summary. Personal updates have priority.
 
 ## Checking the board
 
-Click **Diagnostics** or run `/cterrace debug`. On a large board wait for
+Click **Settings > Diagnostics** or run `/cterrace debug`. On a large board wait for
 the integrity check to finish, then press Ctrl+C to copy the selected report.
 The check compares active cards with a local replay and verifies journal
 keys. It does not change orders or contact other players.
@@ -166,7 +166,7 @@ of the journal. Neither figure measures Lua memory or total save file size.
 
 ## Direct enchants
 
-For a local trial, click **Show Samples**, open **Catalog**, clear
+For a local trial, click **Settings > Show Samples**, open **Catalog**, clear
 **Known craftsmen only** and select **Enchanting [Demo]**. You can also
 pick a search result ending in **[Demo]** in **New Order**. Only entries
 marked **[Demo]** are simulations. Real orders still sync normally.
@@ -230,7 +230,7 @@ oldest part in that stage first. Hover to see the individual IDs and timers.
 **Group by Item** optionally folds cards from different customers. Click a
 group to reveal its actionable cards.
 
-Use **Show Samples** for temporary practice orders. Local orders persist per
+Use **Settings > Show Samples** for temporary practice orders. Local orders persist per
 character in `CraftsmensTerraceDB`. Run `/cterrace debug` to inspect the client
 build, saved data and guild connectivity.
 

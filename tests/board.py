@@ -105,15 +105,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.4a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.5','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.4a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.5','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.9.4a'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.9.5'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -124,7 +124,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':6'
 b.cmd('users')
-assert 'Alice-Forever  v0.9.4a (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.9.5 (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -136,7 +136,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.9.4a' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.9.5' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -198,6 +198,7 @@ end
 for method in ("HighlightText SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture SetMinMaxValues EnableKeyboard SetAllPoints SetFrameLevel SetAutoFocus SetMaxLetters SetCursorPosition SetEnabled SetFocus ClearFocus SetPoint SetSize SetFrameStrata EnableMouse SetMovable SetClampedToScreen SetClampRectInsets SetBackdrop SetBackdropColor SetBackdropBorderColor SetShadowOffset SetTexCoord SetDrawLayer SetAlpha RegisterForDrag SetHeight SetJustifyV SetJustifyH SetWordWrap SetColorTexture HideTexture SetTexture SetTextColor EnableMouseWheel IsMouseOver IsOwned SetOwner AddLine AddDoubleLine"):gmatch("%w+") do api[method]=function() end end
 function api:HookScript(key,fn) local prior=self[key]; self[key]=function(...) if prior then prior(...) end; fn(...) end end
 function api:SetTexCoord(...) self.uv={...} end
+function api:SetParent(p) self.parent=p end
 function api:SetHeight(h) self.h=h end
 function api:SetEnabled(enabled) self.enabled=enabled end
 function api:SetBackdrop(spec) self.backdrop=spec end
@@ -435,6 +436,18 @@ assert(mini.x==85 and mini.y==0)
 cmd('minimap reset'); assert(mini.x<0 and mini.y<0)
 """)
 print('Minimap clicks, scaled drag, reload and reset passed')
+navigation=run("return 0","return true",True,False)
+navigation.execute(ui+"""
+assert(not buttons["Diagnostics"].parent.visible)
+board.sideTabs.Settings:OnClick()
+assert(buttons["Diagnostics"].parent.parent.visible)
+buttons["Show Samples"]:OnClick()
+board.sideTabs.Orders:OnClick()
+assert(not buttons["Hide Samples"].parent.parent.visible)
+board.sideTabs.Settings:OnClick()
+buttons["Diagnostics"]:OnClick()
+assert(not board.visible and report:find("Guild probe"))
+""")
 w.execute('buttons["Show Samples"]:OnClick()')
 w.execute("""
 assert(slots[1].qty.text=="500" and slots[1].tag.text=="Open" and slots[2].tag.text=="Open")
@@ -924,7 +937,7 @@ slots[7]:OnMouseUp("LeftButton")
 assert(slots[8].order.qty==35 and slots[9].order.qty==15)
 local group
 for _,e in ipairs(elements) do
-    if e.kind=="CheckButton" and e.parent==board and e.px==289 then group=e end
+    if e.kind=="CheckButton" and e.parent==board and e.px==174 then group=e end
 end
 assert(group)
 local owned
@@ -1670,7 +1683,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.9.4a","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.9.5","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -2143,8 +2156,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.9.4a","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.9.4a","0.9.5")+":6","Future")
+deliver(g,"R"+q[1:].replace("0.9.5","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.9.5","0.9.6")+":6","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 print("Explicit board compatibility independent of release label passed")
@@ -2182,7 +2195,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.9.4a","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.9.5","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')

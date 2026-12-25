@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.9.4a"
+local prefix, version = "CTerrace01", "0.9.5"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -5973,7 +5973,7 @@ function alerts.settings(w)
         languageHint()
     end)
     strip(page,13,426,789,1,.54,.37,.15)
-    local status=textAt(page,"GameFontHighlightSmall",22,448,575)
+    local status=textAt(page,"GameFontHighlightSmall",22,448,318)
     button(page,636,440,155,T("Test Notification"),function()
         alerts.send(p,nil,{item="Healing Potion",itemID=929})
     end)
@@ -6016,6 +6016,7 @@ local tabWidth=46
 local function sideTabs(w,navigate)
     local tabs={}
     local function highlightTab(label)
+        w.section:SetText(T(label))
         for name,tab in pairs(tabs) do
             local active=name==label
             tab.icon:SetAlpha(active and 1 or .72)
@@ -6066,6 +6067,14 @@ local function sideTabs(w,navigate)
     return tabs
 end
 
+-- Built-in client art only. Create each region once, outside the repaint path.
+function book.chrome(parent,layer,file,x,y,width,height)
+    local art=parent:CreateTexture(nil,layer)
+    art:SetPoint("TOPLEFT",x,-y)
+    art:SetSize(width,height)
+    art:SetTexture("Interface\\"..file)
+    return art
+end
 local boardNumber=0
 local function createBoard()
     local data = net.data or localOrders()
@@ -6091,14 +6100,16 @@ local function createBoard()
     w:SetMovable(true)
     w:SetClampRectInsets(0,tabWidth,0,0)
     w:SetClampedToScreen(true)
-    fill(w,.085,.062,.044,1,6)
-    parchment(w,12,.21)
+    fill(w,.055,.043,.033,1,6)
     if w.SetBackdrop then
-        w:SetBackdrop({edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=28})
-        w:SetBackdropBorderColor(1,.82,.53,1)
+        w:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",
+            edgeFile="Interface\\DialogFrame\\UI-DialogBox-Gold-Border",edgeSize=28,
+            tile=true,tileSize=32,insets={left=7,right=7,top=7,bottom=7}})
     end
-    strip(w,17,51,width-34,1,.54,.37,.15)
-    strip(w,17,499,width-34,1,.54,.37,.15)
+    parchment(w,12,.18)
+    book.chrome(w,"ARTWORK","PaperDollInfoFrame\\UI-GearManager-Title-Background",13,12,width-26,37)
+    strip(w,16,50,width-32,1,.61,.44,.21,"ARTWORK")
+    strip(w,16,499,width-32,1,.61,.44,.21,"ARTWORK")
     table.insert(UISpecialFrames,frameName)
     local title = CreateFrame("Frame",nil,w)
     title:SetPoint("TOPLEFT",14,-12)
@@ -6112,13 +6123,13 @@ local function createBoard()
         local px,py = UIParent:GetCenter()
         prefs.x,prefs.y = x-px/w:GetScale(),y-py/w:GetScale()
     end)
-    local portrait=title:CreateTexture(nil,"ARTWORK")
-    portrait:SetSize(30,30)
-    portrait:SetPoint("TOPLEFT",9,-4)
+    local portrait=inventorySlot(title,9,4,30)
     portrait:SetTexture(emblem)
-    textAt(title,"GameFontNormalLarge",49,10,320):SetText(L.title)
-    local network = textAt(title,"GameFontHighlight",width/2-145,12,290,"CENTER")
-    textAt(title,"GameFontNormalSmall",width-180,13,111,"RIGHT"):SetText(version)
+    w.section=textAt(title,"GameFontNormal",49,12,180)
+    book.chrome(title,"ARTWORK","DialogFrame\\UI-DialogBox-Header",width/2-204,-6,380,72)
+    textAt(title,"GameFontNormalLarge",width/2-132,10,236,"CENTER"):SetText(L.title)
+    local network=textAt(w,"GameFontHighlightSmall",348,514,298,"CENTER")
+    textAt(title,"GameFontHighlightSmall",width-180,13,111,"RIGHT"):SetText(version)
     local close = CreateFrame("Button",nil,w,"UIPanelCloseButton")
     close:SetPoint("TOPRIGHT",-9,-9)
     close:SetScript("OnClick",function() w:Hide() end)
@@ -6263,7 +6274,7 @@ local function createBoard()
             else
                 if c.flag then c.flag:Hide() end
                 if o and o.members then c.edge:SetColorTexture(.47,.56,.63,1)
-                else c.edge:SetColorTexture(.39,.34,.26,1) end
+                else c.edge:SetColorTexture(.30,.23,.14,1) end
             end
             local hasNote=commentsFor(data,o)
             if hasNote then c.scroll:Show() else c.scroll:Hide() end
@@ -6332,17 +6343,21 @@ local function createBoard()
         local p = CreateFrame("Frame",nil,w)
         p:SetPoint("TOPLEFT",18+(i-1)*273,-55)
         p:SetSize(265,438)
-        fill(p,.32,.24,.14,1)
-        fill(p,.044,.038,.032,1,1,"BORDER")
-        parchment(p,2,.24)
-        strip(p,2,2,261,32,.15,.111,.073,"ARTWORK")
+        fill(p,.35,.27,.16,1)
+        fill(p,.045,.037,.031,1,1,"BORDER")
+        parchment(p,2,.20)
+        strip(p,2,2,261,32,.105,.068,.036,"ARTWORK")
+        local bar=book.chrome(p,"ARTWORK","QuestFrame\\UI-QuestTitleHighlight",2,2,261,32)
+        bar:SetVertexColor(.88,.62,.29,.52)
         strip(p,2,34,261,1,.54,.37,.15,"ARTWORK")
+        local badges={"INV_Misc_Note_01","INV_Hammer_20","INV_Misc_Bag_10"}
+        inventorySlot(p,9,8,20):SetTexture("Interface\\Icons\\"..badges[i])
         local col = {index=i,offset=0,items={},slots={},frame=p,expanded={}}
         col.target=fill(p,1,.78,.14,.3,1,"OVERLAY")
         col.target:Hide()
         columns[i] = col
-        col.header = textAt(p,"GameFontNormalLarge",10,11,173)
-        col.range = textAt(p,"GameFontHighlightSmall",182,15,74,"RIGHT")
+        col.header = textAt(p,"GameFontNormalLarge",37,10,147)
+        col.range = textAt(p,"GameFontHighlightSmall",185,13,73,"RIGHT")
         col.empty = textAt(p,"GameFontDisable",0,77,265,"CENTER")
         local function scroll(_,delta)
             if dragging or #col.items<=visible then return end
@@ -6361,13 +6376,15 @@ local function createBoard()
             c:SetPoint("TOPLEFT",5,-41-(j-1)*66)
             c:SetSize(255,60)
             c.edge = fill(c,.3,.28,.25,1)
-            strip(c,2,2,50,56,.112,.086,.063)
-            strip(c,52,2,201,56,.095,.083,.07)
-            strip(c,52,2,201,18,.17,.13,.085,"ARTWORK")
-            strip(c,52,20,201,1,.31,.23,.13,"ARTWORK")
-            c.icon = inventorySlot(c,9,12,36)
-            c.glow = fill(c,1,.84,.37,.14,2,"ARTWORK")
+            strip(c,2,2,251,56,.072,.055,.039)
+            local label=book.chrome(c,"BORDER","QuestFrame\\UI-QuestItemNameFrame",34,1,220,58)
+            label:SetTexCoord(0,1,0,.64)
+            label:SetVertexColor(1,.91,.72,.83)
+            c.icon=inventorySlot(c,8,11,38)
+            c.glow=book.chrome(c,"ARTWORK","Buttons\\UI-Listbox-Highlight2",2,2,251,56)
             c.glow:SetDrawLayer("ARTWORK",2)
+            c.glow:SetBlendMode("ADD")
+            c.glow:SetVertexColor(1,.73,.24,.33)
             c.glow:Hide()
             c.name = textAt(c,"GameFontNormal",58,4,190)
             c.scroll=c:CreateTexture(nil,"OVERLAY")
@@ -6407,6 +6424,9 @@ local function createBoard()
         end
     end
     for i=1,#B.columns do makeColumn(i) end
+    local tools=CreateFrame("Frame",nil,w)
+    tools:SetSize(276,26)
+    tools:Hide()
     local browser,settings,workshop
     w.sideTabs=sideTabs(w,function(label,highlightTab)
         if dragging or mask:IsShown() or quantityMask:IsShown() then return end
@@ -6431,7 +6451,12 @@ local function createBoard()
             workshop:Show()
         elseif label=="Settings" then
             if browser then browser:Hide() end
-            if not settings then settings=alerts.settings(w) end
+            if not settings then
+                settings=alerts.settings(w)
+                tools:SetParent(settings)
+                tools:SetPoint("TOPLEFT",settings,"TOPLEFT",348,-440)
+                tools:Show()
+            end
             settings:Show()
         elseif label=="Orders" then
             alerts.clear()
@@ -6445,15 +6470,15 @@ local function createBoard()
     end)
     local group=CreateFrame("CheckButton",nil,w,"UICheckButtonTemplate")
     group:SetSize(26,26)
-    group:SetPoint("TOPLEFT",289,-507)
+    group:SetPoint("TOPLEFT",174,-507)
     group:SetChecked(data.grouped or false)
-    textAt(w,"GameFontNormal",316,514,105):SetText(T("Group by Item"))
+    textAt(w,"GameFontNormal",201,514,143):SetText(T("Group by Item"))
     group:SetScript("OnClick",function(self) data.grouped=self:GetChecked() refresh() end)
     local mine=CreateFrame("CheckButton",nil,w,"UICheckButtonTemplate")
     mine:SetSize(26,26)
-    mine:SetPoint("TOPLEFT",166,-507)
+    mine:SetPoint("TOPLEFT",22,-507)
     mine:SetChecked(data.mine or false)
-    textAt(w,"GameFontNormal",193,514,108):SetText(T("My Orders"))
+    textAt(w,"GameFontNormal",49,514,123):SetText(T("My Orders"))
     mine:SetScript("OnClick",function(self) data.mine=self:GetChecked() refresh() end)
     local toggle
     refresh=function(changed)
@@ -6520,13 +6545,13 @@ local function createBoard()
             end
         end
     end
-    button(w,23,508,132,B.new,function() open(nil,"new") end)
-    toggle = button(w,width-278,508,130,B.hide,function()
+    button(w,width-185,508,162,B.new,function() open(nil,"new") end)
+    toggle = button(tools,0,0,134,B.hide,function()
         prefs.hidden = not prefs.hidden
         if not prefs.hidden then data.mine=false mine:SetChecked(false) end
         refresh()
     end)
-    button(w,width-141,508,118,B.debug,function() w:Hide() show() end)
+    button(tools,142,0,132,B.debug,function() w:Hide() show() end)
     w:SetScript("OnUpdate",function()
         local stamp=now()
         if loc.repaint and GetTime()>=loc.repaint then loc.repaint=nil net.rankDirty=true end

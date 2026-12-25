@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.9.1 | Forever 16001
+Craftsmen's Terrace 0.9.1a | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Gear tab: select Automatic, English, Ukrainian or Russian, then /reload.
@@ -121,6 +121,11 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.9.1a - Refresh tooltips and highlights when board rows change.
+Improve B6 roster checks, large transfers and conflicting history recovery.
+Keep rejected drafts and unpublished basket rows. Fix History date labels.
+Back up SavedVariables before updating. B6 remains compatible with 0.9.1.
+
 Changelog 0.9.1 - Faster bilingual search and less idle guild polling.
 Incoming orders use local client item names. /cterrace ua status reports translation misses.
 Changelog 0.9.0 - English, Ukrainian and Russian UI with optional UALLF item names.

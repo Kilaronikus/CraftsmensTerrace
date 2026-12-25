@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.9.4"
+local prefix, version = "CTerrace01", "0.9.4a"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -419,7 +419,7 @@ local function catalogReport()
     return "Catalog = "..available.."   Learned = "..countKeys(db.learnedRecipes[guid])..
         "   Scan = "..(scanStatus or "idle")
 end
-local function report(check)
+local function report(check,counts)
     local v,b,d,i = GetBuildInfo()
     local _,role=officerAccess()
     local rows = {L.title.." "..version, v.." / "..b.." / "..d.." / TOC "..i,
@@ -433,9 +433,9 @@ local function report(check)
         "Guild probe = "..networkStatus().."   Self echoes = "..echoes.."   Protocol = 1",
         "Guild orders = "..role,
         "Board = "..(net.data and "Guild" or "Local").."   Sent = "..net.sent.."   Applied = "..net.received,
-        "B6 = "..(net.data and ("Guild key "..net.tag.."   Events = "..countKeys(net.data.journal).."   Conflicts = "..net.conflicts) or net.reason or "Waiting for login"),
+        "B6 = "..(net.data and ("Guild key "..net.tag.."   Conflicts = "..net.conflicts) or net.reason or "Waiting for login"),
         net.stats and net.stats() or "Journal unavailable",
-        catalogReport(),
+        (counts or "Catalog details: /cterrace catalog").."   Scan = "..(scanStatus or "idle"),
         "SavedVariables = "..storage.."   Loads = "..db.loads,
         "Local test = "..tostring(db.test or "none").."   Persistence = "..persistence, last}
     if check then rows[#rows+1]=check end
@@ -471,8 +471,8 @@ local function show()
         box:SetScript("OnEscapePressed",function() panel:Hide() end)
     end
     panel:Show()
-    local function display(check)
-        box:SetText(report(check))
+    local function display(check,counts)
+        box:SetText(report(check,counts))
         box:SetFocus()
         box:HighlightText()
     end
@@ -480,10 +480,10 @@ local function show()
     if not net.data then display() return end
     local scan=net.inspect()
     local function advance()
-        local ok,result=pcall(scan)
+        local ok,result,counts=pcall(scan)
         if not ok or result then
             panel:SetScript("OnUpdate",nil)
-            display(ok and result or "Integrity = INCOMPLETE (unreadable data)")
+            display(ok and result or "Integrity = INCOMPLETE (unreadable data)",counts)
             return true
         end
     end
@@ -2122,14 +2122,16 @@ do
         return tostring(h)
     end
     -- Two small rolling checksums for accidental divergence, not authentication.
-    local function checksum(body)
-        local a,b=0,7
-        for i=1,#body do
+    local function checksumRange(body,first,last,a,b)
+        for i=first,last do
             local n=body:byte(i)
             a=(a*131+n)%2147483647
             b=(b*257+n)%2147483629
         end
-        return string.format("%08x%08x",a,b)
+        return a,b
+    end
+    local function checksum(body)
+        return string.format("%08x%08x",checksumRange(body,1,#body,0,7))
     end
     local function emit(body,key)
         if not data or #body>maxBody then return false end
@@ -2635,9 +2637,10 @@ do
         else return false end
         return true
     end
-    local function applyMove(state,e)
+    local function applyMove(state,e,only)
         local total,moved=0
-        for i,pick in ipairs(e.picks) do
+        for i=only or 1,only or #e.picks do
+            local pick=e.picks[i]
             local selected
             for _,row in ipairs(state.orders) do
                 if row.token==pick.token and row.stage==e.stage and offer(row)==e.key then
@@ -2803,6 +2806,10 @@ do
         keys,replica=nil,nil
         return true
     end
+    local function seedRow(state,row)
+        table.insert(state.orders,copy(row))
+        state.partSerial=math.max(state.partSerial,tonumber(row.id:match("%-P(%d+)$")) or 0)
+    end
     local function replay(root,focus,restoring,preview)
         local events=preview or history[root]
         table.sort(events,earlier)
@@ -2827,8 +2834,7 @@ do
         if not base then return end
         local state={orders={},partSerial=0}
         for _,row in ipairs(base.rows) do
-            table.insert(state.orders,copy(row))
-            state.partSerial=math.max(state.partSerial,tonumber(row.id:match("%-P(%d+)$")) or 0)
+            seedRow(state,row)
         end
         local comments,editID=base.comments,base.check
         local changed,applied
@@ -2914,84 +2920,162 @@ do
     -- frames. A replay uses detached rows and never publishes or seals anything.
     function net.inspect()
         local source,revision=data,usage.revision
-        local actual,roots={},{}
-        local pos,cursor,phase=1,nil,1
+        local actual={}
+        local pos,cursor,phase=1,nil,"cards"
         local processed,archiveBytes,damaged,balances,checked=0,0,0,0,0
-        local function rowsFor(root)
-            local list=actual[root]
-            if not list then list={} actual[root]=list end
-            return list
+        local available,learned,saved,unmatched=0,0,0,0
+        local recipes=db.learnedRecipes[guid] or {}
+        local task,body,offset,ha,hb
+        local clock=debugprofilestop
+        local function finishRoot()
+            if task.bad or (task.list and next(task.list)) then balances=balances+1 end
+            if task.list then unmatched=unmatched-1 end
+            actual[cursor]=nil
+            task=nil
         end
-        local function compare(root,events)
-            local copyList={}
-            for i,e in ipairs(events) do
-                if source.journal[e.check]~=e.body then damaged=damaged+1 end
-                copyList[i]=e
-            end
-            local expected=replay(root,nil,false,copyList)
-            local list=actual[root]
-            actual[root]=nil
-            if not expected then return list~=nil end
-            checked=checked+1
-            if not list or not source.versions[root] then return true end
-            for _,o in ipairs(expected) do
-                local a=list[o.id]
+        -- Live replay already sorts history. Reuse that ordering and the same
+        -- row/EDIT/move primitives, but allow a pause even within a multi-pick.
+        local function rootStep()
+            local t=task
+            local i=t.i
+            local e=t.events[i]
+            if t.phase=="find" then
+                if e then
+                    if source.journal[e.check]~=e.body then damaged=damaged+1 end
+                    if i>1 and earlier(e,t.events[i-1]) then damaged=damaged+1 end
+                    if not t.seen[e.id] then
+                        t.seen[e.id]=i
+                        if not t.base and e.kind=="CREATE" then t.base=e end
+                    end
+                elseif not t.base then
+                    finishRoot()
+                    return 1
+                else
+                    t.phase,t.i="seed",1
+                    return 1
+                end
+            elseif t.phase=="seed" then
+                local row=t.base.rows[i]
+                if not row then t.phase,t.i="apply",1 return 1 end
+                seedRow(t,row)
+            elseif t.phase=="apply" then
+                if not e then
+                    checked=checked+1
+                    if not t.list or not source.versions[cursor] then t.bad=true end
+                    t.phase,t.i="check",1
+                    return 1
+                end
+                if t.seen[e.id]==i then
+                    if e.kind=="EDIT" and e.author==t.base.author then edit(t,e)
+                    elseif e.stage then
+                        local pick=t.pick or 1
+                        applyMove(t,e,pick)
+                        if pick<#e.picks then t.pick=pick+1 else t.pick=nil end
+                    end
+                end
+                if not t.pick then t.i=i+1 end
+                return 2+math.floor(#t.orders/32)
+            else
+                local o=t.orders[i]
+                if not o then finishRoot() return 1 end
+                local a=t.list and t.list[o.id]
                 if not a or a.qty~=o.qty or a.stage~=o.stage or (a.reward or 0)~=(o.reward or 0)
-                    or a.token~=o.token or a.crafterGUID~=o.crafterGUID or itemKey(a)~=itemKey(o) then return true end
-                list[o.id]=nil
+                    or a.token~=o.token or a.crafterGUID~=o.crafterGUID or itemKey(a)~=itemKey(o) then t.bad=true end
+                if a then t.list[o.id]=nil end
             end
-            return next(list)~=nil
+            t.i=i+1
+            return 1
         end
         return function()
             if data~=source or revision~=usage.revision then
                 return "Integrity = interrupted (board changed). Reopen Diagnostics."
             end
-            local budget=96
+            -- Use both a wall-clock target and finite work limits for clients
+            -- without the profiler. Do not reset the game's shared timer.
+            local deadline=clock and clock()+.9
+            local budget=clock and 2048 or 128
             while budget>0 do
                 budget=budget-1
-                if phase==1 then
+                if phase=="cards" then
                     local o=source.orders[pos]
                     if o then
-                        local list=rowsFor(o.root)
+                        local list=actual[o.root]
+                        if not list then list={} actual[o.root]=list unmatched=unmatched+1 end
                         if list[o.id] then balances=balances+1 end
                         list[o.id]=o
                         pos=pos+1
-                    else phase=2 end
-                elseif phase==2 then
-                    local events
-                    cursor,events=next(history,cursor)
-                    if cursor then
-                        if compare(cursor,events) then balances=balances+1 end
-                        budget=budget-#events
-                    else phase=3 end
-                elseif phase==3 then
-                    local ids
-                    cursor,ids=next(closed,cursor)
-                    if cursor then
-                        for _,id in ipairs(type(ids)=="table" and ids or {ids}) do
-                            local body=source.journal[id]
-                            if body then archiveBytes=archiveBytes+#body else damaged=damaged+1 end
-                            budget=budget-1
+                    else phase="active" end
+                elseif phase=="active" then
+                    if task then budget=budget-rootStep()
+                    else
+                        local events
+                        cursor,events=next(history,cursor)
+                        if cursor then
+                            task={events=events,phase="find",i=1,seen={},orders={},partSerial=0,list=actual[cursor]}
+                        else phase="archive" end
+                    end
+                elseif phase=="archive" then
+                    local id
+                    if task then
+                        id=task[pos]
+                        pos=pos+1
+                        if not id then task=nil end
+                    else
+                        cursor,id=next(closed,cursor)
+                        if not cursor then phase="journal"
+                        elseif type(id)=="table" then task,pos,id=id,1,nil end
+                    end
+                    if id then
+                        local entry=source.journal[id]
+                        if entry then archiveBytes=archiveBytes+#entry else damaged=damaged+1 end
+                    end
+                elseif phase=="journal" then
+                    if not body then
+                        cursor,body=next(source.journal,cursor)
+                        if not cursor then phase="catalog"
+                        else
+                            processed=processed+1
+                            if type(body)~="string" then damaged=damaged+1 body=nil end
+                            offset,ha,hb=1,0,7
                         end
-                    else phase=4 end
-                else
-                    local body
-                    cursor,body=next(source.journal,cursor)
-                    if not cursor then phase=5 break end
-                    processed=processed+1
-                    if type(body)~="string" or checksum(body)~=cursor then damaged=damaged+1 end
-                    if type(body)=="string" then budget=budget-math.floor(#body/256) end
+                    end
+                    if body then
+                        local last=math.min(#body,offset+1023)
+                        ha,hb=checksumRange(body,offset,last,ha,hb)
+                        budget=budget-math.ceil((last-offset+1)/32)
+                        offset=last+1
+                        if last==#body then
+                            if string.format("%08x%08x",ha,hb)~=cursor then damaged=damaged+1 end
+                            body=nil
+                        end
+                    end
+                elseif phase=="catalog" then
+                    local entry
+                    cursor,entry=next(catalog,cursor)
+                    if not cursor then phase="learned"
+                    elseif entry.orderable or entry.spellID then available=available+1 end
+                elseif phase=="learned" then
+                    cursor=next(recipes,cursor)
+                    if not cursor then phase="invalid" else learned=learned+1 end
+                elseif phase=="invalid" then
+                    cursor=next(source.invalid or {},cursor)
+                    if not cursor then phase="recovery" else saved=saved+1 end
+                elseif phase=="recovery" then
+                    cursor=next(db.recovery or {},cursor)
+                    if not cursor then phase="done" break end
+                    saved=saved+1
                 end
+                if deadline and clock()>=deadline then return end
             end
-            if phase~=5 then return end
-            balances=balances+countKeys(actual)
+            if phase~="done" then return end
+            balances=balances+unmatched
             if processed~=usage.events then damaged=damaged+1 end
-            local saved=countKeys(source.invalid)+countKeys(db.recovery)
             local issues=balances+damaged+saved+usage.orphans+net.conflicts+countKeys(source.held)
             local age=usage.match and math.max(0,math.floor(GetTime()-usage.match)).."s ago" or "none this session"
             local sync=repair and repair.expires>=GetTime() and "repairing" or #waiting>0 and "queued" or "idle"
             return string.format("Integrity = %s   Active roots = %d   Balance mismatches = %d\nJournal errors = %d   Quarantined = %d   Archived bodies = %.1f KiB\nSync = %s   Last matching peer inventory = %s",
-                issues==0 and "OK" or "REVIEW",checked,balances,damaged,saved,archiveBytes/1024,sync,age)
+                issues==0 and "OK" or "REVIEW",checked,balances,damaged,saved,archiveBytes/1024,sync,age),
+                "Catalog = "..available.."   Learned = "..learned
         end
     end
     -- Only History requests these snapshots. Never retain derived rows in the DB.

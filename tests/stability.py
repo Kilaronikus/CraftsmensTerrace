@@ -143,6 +143,28 @@ def batch():
     print("Six basket rows produce one live alert and one summary")
 
 
+def scan_budget():
+    rows=[old_order(2000)]
+    for i in range(2,202):
+        rows.append(f"E~Player-123-Maker-888~{i}~Player-123-Daelus.99900.1~Maker~99901~0~TAKE~1~id%3A929%3AP~base~1")
+    vm=legacy_journal("Reader",rows)
+    vm.execute("""
+    assert(#ledger().orders==201)
+    local calls=0
+    function debugprofilestop() calls=calls+1 return calls*.25 end
+    buttons["Diagnostics"]:OnClick()
+    assert(calls==5 and rawget(diagnostics,"OnUpdate"))
+    diagnostics:OnHide()
+    assert(not rawget(diagnostics,"OnUpdate"))
+    """)
+    result=check(vm)
+    assert "Catalog = " in result
+    vm.execute("debugprofilestop=nil")
+    assert check(vm)==result
+    print("Sliced diagnostics with and without profiler agree")
+
+
+scan_budget()
 batch()
 recovery()
 split()

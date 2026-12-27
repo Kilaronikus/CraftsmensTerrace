@@ -1,5 +1,5 @@
 local addon = ...
-local prefix, version = "CTerrace01", "0.9.5a"
+local prefix, version = "CTerrace01", "0.9.5b"
 local net={sent=0,received=0}
 local frame = CreateFrame("Frame")
 local peers, recent = {}, {}
@@ -147,6 +147,10 @@ Incomplete data • estimates only|Неповні дані • приблизн�
 Bag check for the full batch|Перевірка сумок для всієї партії|Проверка сумок для всей партии
 Per selected quantity|На вибрану кількість|На выбранное количество
 Scroll for more|Гортайте далі|Листайте дальше
+Anonymous crafter|Анонімний ремісник|Анонимный ремесленник
+Guild recipes still count. Your name and skill are hidden in the directory.|Рецепти враховуються. Ім’я й рівень професії приховані в довіднику.|Рецепты учитываются. Имя и уровень профессии скрыты в справочнике.
+Orders and network identifiers remain visible.|Замовлення та мережеві ідентифікатори залишаються видимими.|Заказы и сетевые идентификаторы остаются видимыми.
+Public profiles|Відкриті профілі|Открытые профили
 Known craftsmen only|Лише з виконавцями|Только с исполнителями
 Clear|Очистити|Очистить
 All craftsmen|Усі ремісники|Все ремесленники
@@ -2154,6 +2158,8 @@ do
     end
     -- Profession snapshots are independent of the order journal. Send IDs
     -- and counts only. Item names, icons and binding rules come from the client.
+    -- A dash cannot be a character name. Older B6 readers accept it as
+    -- a placeholder. The GUID remains the stable profile key for deduplication.
     local function packTrade(t)
         local rows={}
         for id,r in pairs(t.recipes) do
@@ -2163,7 +2169,8 @@ do
             rows[#rows+1]=table.concat({id,r.output,r.low,r.high,r.partial and 1 or 0,table.concat(parts,",")},":")
         end
         table.sort(rows)
-        return table.concat({enc(t.name),t.rank,t.cap,t.source,table.concat(rows,";")},"~")
+        local hidden=t.name=="-"
+        return table.concat({enc(t.name),hidden and 0 or t.rank,hidden and 0 or t.cap,t.source,table.concat(rows,";")},"~")
     end
     local function offerTrades(single)
         if not data then return end
@@ -2182,7 +2189,31 @@ do
         end
         flush()
     end
+    function book.sendTrade(key,t)
+        return emit(table.concat({"P",enc(key),t.at,t.hash,packTrade(t)},"~"),"P"..key)
+    end
+    function book.visibility(broadcast)
+        local id=UnitGUID("player")
+        local name=alerts.options().anonymous and "-" or UnitName("player")
+        if not id or not name then return end
+        for key,t in pairs(book.directory()) do
+            if t.guid==id and t.name~=name then
+                t.name=name
+                t.at=math.max(now(),t.at+1)
+                t.hash=checksum(packTrade(t))
+                book.change=book.change+1
+                if broadcast and data then
+                    -- Stop sending even partially queued versions of this profile.
+                    for i=#queue,1,-1 do
+                        if queue[i].key=="P"..key then table.remove(queue,i) end
+                    end
+                    if not book.sendTrade(key,t) then offerTrades(key) end
+                end
+            end
+        end
+    end
     function book.publish(directory,key,t)
+        if alerts.options().anonymous then t.name="-" end
         local old=directory[key]
         local packed=packTrade(t)
         t.hash=checksum(packed)
@@ -2234,7 +2265,7 @@ do
         elseif f[1]=="F" and #f==3 and f[2]==guid then
             local key=dec(f[3],128)
             local t=directory[key]
-            if t then emit(table.concat({"P",enc(key),t.at,t.hash,packTrade(t)},"~"),"P"..key) end
+            if t then book.sendTrade(key,t) end
         elseif f[1]=="P" and #f==9 then
             local key=dec(f[2],128)
             local t=unpackTrade(f)
@@ -3540,6 +3571,7 @@ do
         nextCheck=GetTime()+60+math.random(0,10)
         nextSend=GetTime()+1
         restore()
+        book.visibility(false)
         book.restoreEnchants()
         net.sync()
     end
@@ -4903,7 +4935,7 @@ function book.window(w,open,mode,highlightTab)
     local available=CreateFrame("CheckButton",nil,page,"UICheckButtonTemplate")
     available:SetPoint("TOPLEFT",462,-6)
     available:SetSize(26,26)
-    textAt(page,"GameFontNormalSmall",490,13,153):SetText(T("Known craftsmen only"))
+    local availableLabel=textAt(page,"GameFontNormalSmall",490,13,180)
     local scan=textAt(page,"GameFontHighlightSmall",8,420,795)
     local build,order,details,recipeID
     local function list(x,width,rows)
@@ -4987,7 +5019,7 @@ function book.window(w,open,mode,highlightTab)
         local out={}
         for _,e in pairs(map) do out[#out+1]=e end
         table.sort(out,function(a,b)
-            if a.people and b.people and (#a.people>0)~=(#b.people>0) then return #a.people>0 end
+            if (a.total~=nil)~=(b.total~=nil) then return a.total~=nil end
             if a.label==b.label then return a.key<b.key end
             return a.label<b.label
         end)
@@ -5031,8 +5063,8 @@ function book.window(w,open,mode,highlightTab)
                 for _,line in ipairs(sorted(mats)) do content[#content+1]=line end
                 if r.partial or not next(mats) then content[#content+1]={label="|cffc0a985"..T("Incomplete reagent data").."|r"} end
             else content[#content+1]={label=professionLabel(e) or T("No recipe recorded")} end
-            content[#content+1]={label="|cffffd100"..T("Craftsmen").." ("..#row.people..")|r"}
-            if #row.people==0 then content[#content+1]={label="No known craftsmen"} end
+            content[#content+1]={label="|cffffd100"..T("Craftsmen").." ("..(row.total or 0)..")|r"}
+            if not row.total then content[#content+1]={label="No known craftsmen"} end
             for _,t in ipairs(row.people) do
                 local active=book.active(t.guid)
                 content[#content+1]={label=(active and "|cff83ff87" or "|cffc0b4a2")..t.name.."|r",
@@ -5051,15 +5083,18 @@ function book.window(w,open,mode,highlightTab)
         lastChange,lastRevision=book.change,revision+loc.translations
         local q=searchLower(search:GetText() or ""):match("^%s*(.-)%s*$")
         local filters,recipes,covered,skills={},{},{},{}
+        local byName=mode=="Craftsmen"
+        if byName then available:Hide() else available:Show() end
+        availableLabel:SetText(T(byName and "Public profiles" or "Known craftsmen only"))
         local function addFilter(key,label)
             if not label or filters[key] then return end
             filters[key]={key=key,label=label,selected=filter==key,click=function() selectFilter(key) end}
         end
         for _,t in pairs(book.directory()) do
-            local byName=mode=="Craftsmen"
+            local public=t.name~="-"
             local key=byName and t.guid or t.label
-            addFilter(key,byName and t.name or T(t.label))
-            if byName and key==filter then
+            if not byName or public then addFilter(key,byName and t.name or T(t.label)) end
+            if byName and public and key==filter then
                 local rank=t.rank>0 and (" "..t.rank.."/"..t.cap) or ""
                 skills[#skills+1]=T(t.label)..rank
             end
@@ -5076,10 +5111,17 @@ function book.window(w,open,mode,highlightTab)
                         recipes[k]=row
                     end
                     if not row.updated or row.updated<t.at then row.recipe,row.updated=r,t.at end
-                    row.people[#row.people+1]=t
-                    if filter=="*" or filter==key then row.include=true end
+                    row.total=(row.total or 0)+1
+                    if book.active(t.guid) then row.active=(row.active or 0)+1 end
+                    if public then row.people[#row.people+1]=t end
+                    if (not byName or public) and (filter=="*" or filter==key) then row.include=true end
                 end
             end
+        end
+        if byName and filter~="*" and not filters[filter] then
+            -- A selected public profile can disappear while this page is open.
+            filter,chosen="*",nil
+            for _,row in pairs(recipes) do row.include=#row.people>0 end
         end
         if mode=="Catalog" and not available:GetChecked() then
             if not db.preview.hidden then
@@ -5123,9 +5165,7 @@ function book.window(w,open,mode,highlightTab)
             end
             if row.include and matches then
                 table.sort(row.people,function(a,b) return a.name<b.name end)
-                local active=0
-                for _,t in ipairs(row.people) do if book.active(t.guid) then active=active+1 end end
-                row.right=#row.people>0 and (active.."/"..#row.people) or ""
+                row.right=row.total and ((row.active or 0).."/"..row.total) or ""
                 items[#items+1]=row
                 row.click=function() chosen=row.key build(false,true) end
                 if row.key==chosen then selected=row end
@@ -5914,6 +5954,7 @@ function alerts.settings(w)
     local function option(x,y,key,label)
         checks[key]=check(x,y,label,function(c)
             p[key]=not not c:GetChecked()
+            if key=="anonymous" then book.visibility(true) end
             if key=="glow" and not p.glow then alerts.clear() end
             if key=="banner" and not p.banner then
                 if alerts.frame then alerts.frame:Hide() end
@@ -5923,7 +5964,19 @@ function alerts.settings(w)
             paint()
         end)
     end
-    textAt(page,"GameFontNormalLarge",10,12,795,"CENTER"):SetText(T("Notifications").."  •  "..UnitName("player"))
+    textAt(page,"GameFontNormalLarge",10,12,795,"CENTER"):SetText(T("Settings").."  •  "..UnitName("player"))
+    option(20,6,"anonymous",T("Anonymous crafter"))
+    checks.anonymous.caption:SetWidth(228)
+    checks.anonymous:SetScript("OnEnter",function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+        GameTooltip:SetText(T("Anonymous crafter"))
+        GameTooltip:AddLine(T("Guild recipes still count. Your name and skill are hidden in the directory."),1,.87,.5,true)
+        GameTooltip:AddLine(T("Orders and network identifiers remain visible."),1,1,1,true)
+        GameTooltip:Show()
+    end)
+    checks.anonymous:SetScript("OnLeave",function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     strip(page,407,46,1,374,.43,.29,.13)
     heading(13,44,T("New work"))
     for i,s in ipairs({{"off",T("Disabled")},{"matching",T("Matching Orders")},{"professions",T("My Professions")}}) do

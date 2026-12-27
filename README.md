@@ -1,7 +1,7 @@
 # Craftsmen's Terrace
 
 A crafting order board for WoW Forever 1.60.1 (build 71542, Interface 16001).
-Version **0.9.5a** shares new orders and comments automatically over GUILD.
+Version **0.9.5b** shares new orders and comments automatically over GUILD.
 Upgrade all participants to B6 before sharing new orders. Check for **Guild orders** in the board header.
 
 ## Language
@@ -265,6 +265,13 @@ Hidden or previously learned recipes may remain until observed again.
 ## Guild catalog preview
 
 Open a profession with filters cleared and wait for the scan to finish.
+Settings > Anonymous crafter is off by default and applies to this character.
+Enable it to keep recipes and activity counts in Catalog while hiding your
+directory entry and skill. Craftsmen lists public profiles only. Changing
+the setting updates scanned profiles without a rescan after synchronization.
+B6 still includes the character GUID. Senders can be identified. Orders stay
+named. Old clients may show a dash and cached copies may retain earlier names.
+
 Use the right-side tabs for Orders, Catalog and Craftsmen.
 Choose Catalog. Pick a profession, search for an item
 or use Craftsmen to browse one character's recipes. Counts show recent
@@ -275,7 +282,7 @@ Click a reagent to look it up. New Order starts a public guild request.
 Craftsmen with no recorded recipe are absent. Unknown makers do not block
 ordering a valid item. Use Orders to return to the board.
 
-Opening your own profession shares your character name and GUID, profession,
+By default, opening a profession shares your character name and GUID, profession,
 reported skill, output and ingredient IDs and quantities with your guild.
 Bag contents stay local. Other users can retain and relay your last snapshot
 while you are offline. Both sides need B6 for catalog exchange. The catalog never takes priority over order messages.

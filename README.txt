@@ -1,4 +1,4 @@
-Craftsmen's Terrace 0.9.5a | Forever 16001
+Craftsmen's Terrace 0.9.5b | Forever 16001
 Extract CraftsmensTerrace into _forever_/Interface/AddOns and restart WoW.
 /cterrace or /craftsmen toggles the board. Esc closes it.
 Gear tab: select Automatic, English, Ukrainian or Russian, then /reload.
@@ -46,6 +46,13 @@ Search lists sources before users, e.g. Herbalism/Alchemy. +N counts additional 
 Open professions and the bank to build a persistent local catalog. Clear
 profession filters to index more recipes. /cterrace catalog shows scan counts.
 Open a profession with filters cleared and wait for the scan to finish.
+Settings > Anonymous crafter is off by default and applies to this character.
+Enable it to keep recipes and activity counts in Catalog while hiding your
+directory entry and skill. Craftsmen lists public profiles only. Changing
+the setting updates scanned profiles without a rescan after synchronization.
+B6 still includes the character GUID. Senders can be identified. Orders stay
+named. Old clients may show a dash and cached copies may retain earlier names.
+
 Use the right-side tabs for Orders, Catalog and Craftsmen.
 Choose Catalog. Pick a profession, search for an item
 or use Craftsmen to browse one character's recipes. Counts show recent
@@ -125,6 +132,8 @@ Missing events synchronize on login and every 60-70 seconds for recovery.
 /cterrace sync requests an early check. Changes are sent immediately.
 /cterrace clearlogs resets counters. No chat text or peer names in the report.
 Run tests outside combat. A send attempt does not guarantee delivery.
+Changelog 0.9.5b - Optional anonymous crafter profiles in Settings.
+
 Changelog 0.9.5a - Hover the status light beside New Order for guild compatibility.
 
 Changelog 0.9.5 - Classic order board. Samples and Diagnostics moved to Settings.

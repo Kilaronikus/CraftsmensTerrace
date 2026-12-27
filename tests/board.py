@@ -105,15 +105,15 @@ solo.timer()
 status(solo,'Self echoes = 1','Peers = 0','Received = 0','No replies')
 solo.GetNormalizedRealmName=lambda: 'Naarazan'
 for sender in ('Sarinn','Sarinn-Naarazan','Sarinn Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.5a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.5b','GUILD',sender)
 status(solo,'Self echoes = 4','Send attempts = 1')
 for sender in ('Sarinn-Other','Sarinna Naarazan'):
-    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.5a','GUILD',sender)
+    solo.fire(None,'CHAT_MSG_ADDON','CTerrace01','QP123456:1:0.9.5b','GUILD',sender)
 status(solo,'Send attempts = 3','Received = 2')
 
 a,b=client('Alice'),client('Bob')
 q=a.out[1]
-assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.9.5a'
+assert len(a.out)==1 and q.startswith('QP') and q[2:8].isdigit() and q[8:]==':1:0.9.5b'
 deliver(a,q,'Alice')
 deliver(b,q,'Alice','PARTY')
 deliver(b,q,'Alice',prefix='Other')
@@ -124,7 +124,7 @@ deliver(b,q,'Alice')
 deliver(b,q,'Alice')
 assert len(b.out)==2 and b.out[2]=='R'+q[1:]+':6'
 b.cmd('users')
-assert 'Alice-Forever  v0.9.5a (incoming request)' in b.lines[len(b.lines)]
+assert 'Alice-Forever  v0.9.5b (incoming request)' in b.lines[len(b.lines)]
 deliver(a,'RS'+q[2:],'Bob')
 deliver(a,b.out[2],'Alice')
 status(a,'Peers = 0','Self echoes = 2')
@@ -136,7 +136,7 @@ a.timer(); b.timer()
 status(a,'Peers = 1','Received = 1','Replies: 1')
 status(b,'Peers = 0','Incoming only')
 a.cmd('users')
-assert 'Bob-Forever  v0.9.5a' in a.lines[len(a.lines)]
+assert 'Bob-Forever  v0.9.5b' in a.lines[len(a.lines)]
 b.clock=165
 status(b,'No replies')
 b.cmd('sync'); b.cmd('ping')
@@ -1687,7 +1687,7 @@ peer=guild_client("Sarinn",closed=True)
 g=peer.globals()
 g.cmd('ping')
 probe=next(m for m in g.out.values() if m.startswith("QP"))
-deliver(g,"R"+probe[1:].replace("0.9.5a","0.3.0c"),"Daelus")
+deliver(g,"R"+probe[1:].replace("0.9.5b","0.3.0c"),"Daelus")
 g.timer()
 peer.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 0/1"))')
 print("Old discovery peer does not imply compatible order protocol passed")
@@ -2160,8 +2160,8 @@ vm=guild_client("Probe",closed=True)
 g=vm.globals()
 g.cmd("ping")
 q=next(v for v in g.out.values() if v.startswith("QP"))
-deliver(g,"R"+q[1:].replace("0.9.5a","0.3.3a"),"Older")
-deliver(g,"R"+q[1:].replace("0.9.5a","0.9.6")+":6","Future")
+deliver(g,"R"+q[1:].replace("0.9.5b","0.3.3a"),"Older")
+deliver(g,"R"+q[1:].replace("0.9.5b","0.9.6")+":6","Future")
 g.timer()
 vm.execute('fire(nil,"PLAYER_LOGOUT"); assert(CraftsmensTerraceDB.report:find("Compatible: 1/2"))')
 vm.execute("""
@@ -2208,7 +2208,7 @@ pump([owner,worker])
 worker=guild_client("Sarinn",snapshot(worker.globals().CraftsmensTerraceDB))
 worker.execute('cmd("ping")')
 q=next(m for m in worker.globals().out.values() if m.startswith("QP"))
-deliver(worker.globals(),"R"+q[1:].replace("0.9.5a","0.3.3a"),"Daelus")
+deliver(worker.globals(),"R"+q[1:].replace("0.9.5b","0.3.3a"),"Daelus")
 worker.execute('step(1)')
 trust(worker,"Ver. mismatch")
 worker.execute('act(1,"Take Order",1); assert(buttons["Take Anyway"].parent.visible and slots[1].order.qty==4)')
@@ -2563,6 +2563,92 @@ pump([reader,late],96)
 late.execute('assert(directory().name=="Alchemist" and directory().recipes[123].materials[2450]==2)')
 print("Local schematic, guild snapshot, offline relay, craftsmen view and order creation passed")
 
+# Directory privacy must survive a rescan, an offline relay and re-enabling
+# the public profile without opening the profession again.
+private=guild_client("Alchemist",snapshot(book_owner.globals().CraftsmensTerraceDB))
+private.execute(item_api+notice_ui+"""
+board.sideTabs.Settings:OnClick()
+chooseOption("Anonymous crafter",true)
+assert(directory().name=="-" and directory().rank==225)
+function GetTradeSkillLine() return "Alchemy",226,300 end
+function GetNumTradeSkills() return 1 end
+function GetTradeSkillInfo(i) return "Potion","optimal" end
+function GetTradeSkillItemLink(i) return "item:929" end
+function GetTradeSkillRecipeLink(i) return "enchant:123" end
+function GetTradeSkillNumMade() return 1,2 end
+function GetTradeSkillNumReagents() return 1 end
+function GetTradeSkillReagentInfo() return "Briarthorn",nil,2 end
+function GetTradeSkillReagentItemLink() return "item:2450" end
+fire(nil,"TRADE_SKILL_SHOW"); timer()
+assert(directory().name=="-" and directory().recipes[123])
+""")
+observer=guild_client("Collector",snapshot(reader.globals().CraftsmensTerraceDB))
+lookup=item_api+"""
+function findRow(label)
+    for _,e in ipairs(elements) do
+        if e.visible and e.row and e.row.label==label then return e end
+    end
+end
+board.sideTabs.Craftsmen:OnClick()
+"""
+observer.execute(lookup+'assert(findRow("Alchemist")); findRow("Alchemist"):OnClick()')
+pump([private,observer],64)
+private_view="""
+assert(directory().name=="-" and directory().rank==0 and directory().cap==0)
+board.sideTabs.Catalog:OnClick()
+local row=findRow("Healing Potion").row
+assert(row.total==1 and #row.people==0 and row.recipe.materials[2450]==2)
+assert(not findRow("Alchemist") and not findRow("-"))
+board.sideTabs.Craftsmen:OnClick()
+assert(not findRow("Alchemist") and not findRow("-") and not findRow("Healing Potion"))
+"""
+observer.execute(private_view+'assert(row.right=="1/1",row.right)')
+visitor=guild_client("Visitor")
+visitor.execute(lookup)
+pump([observer,visitor],96)
+visitor.execute(private_view+'assert(row.right=="0/1",row.right)')
+private_saved=snapshot(private.globals().CraftsmensTerraceDB)
+public=guild_client("VisibleMaker")
+public.execute(item_api+"""
+function GetTradeSkillLine() return "Alchemy",226,300 end
+function GetNumTradeSkills() return 1 end
+function GetTradeSkillInfo(i) return "Potion","optimal" end
+function GetTradeSkillItemLink(i) return "item:929" end
+function GetTradeSkillRecipeLink(i) return "enchant:123" end
+function GetTradeSkillNumMade() return 1,2 end
+function GetTradeSkillNumReagents() return 1 end
+function GetTradeSkillReagentInfo() return "Briarthorn",nil,2 end
+function GetTradeSkillReagentItemLink() return "item:2450" end
+fire(nil,"TRADE_SKILL_SHOW"); timer()
+""")
+mixed=guild_client("Mixed")
+mixed.execute(lookup)
+pump([private,public,mixed],96)
+mixed.execute("""
+board.sideTabs.Catalog:OnClick()
+local item=findRow("Healing Potion")
+assert(item.row.right=="2/2" and #item.row.people==1 and item.row.people[1].name=="VisibleMaker")
+item:OnClick()
+assert(findRow("Briarthorn"))
+board.sideTabs.Craftsmen:OnClick()
+assert(findRow("VisibleMaker") and not findRow("Alchemist") and not findRow("-"))
+""")
+private=guild_client("Alchemist",private_saved)
+private.execute(item_api+notice_ui+"""
+assert(directory().name=="-")
+board.sideTabs.Settings:OnClick()
+chooseOption("Anonymous crafter",false)
+assert(directory().name=="Alchemist")
+""")
+pump([private,observer,visitor],72)
+for viewer in (observer,visitor):
+    viewer.execute("""
+    board.sideTabs.Craftsmen:OnClick()
+    assert(findRow("Alchemist") and directory().rank>0)
+    findRow("Alchemist"):OnClick()
+    assert(findRow("Healing Potion").row.right=="1/1")
+    """)
+print("Private guild counts, named filters, rescan, relay, reload and opt-out passed")
 # Reuse a real scan and repeat live packets, including name-only starter orders.
 watcher=guild_client("Alchemist",snapshot(book_owner.globals().CraftsmensTerraceDB))
 buyer,other_maker=guild_client("Buyer"),guild_client("OtherMaker")
